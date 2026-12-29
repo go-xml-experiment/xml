@@ -255,6 +255,10 @@ func UnmarshalDecode(in *xmltext.Decoder, out any, opts ...Options) (err error) 
 	}
 	us := new(unmarshalState)
 	o := xmlopts.Join(opts...)
+	if o.Set&xmlopts.HasRecoverInvalidCharacters != 0 {
+		old := export.SetRecoverInvalidCharacters(in, o.RecoverInvalidCharacters)
+		defer export.SetRecoverInvalidCharacters(in, old)
+	}
 	if prev != nil {
 		o = xmlopts.Join(xmlopts.NewOption(prev.opts), xmlopts.NewOption(o))
 	}

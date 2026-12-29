@@ -75,3 +75,10 @@ func (export) SetReplaceInvalidCharacters(e *Encoder, v bool) bool {
 	e.replace = v
 	return old
 }
+
+// SetRecoverInvalidCharacters scopes an UnmarshalDecode override to one call.
+func (export) SetRecoverInvalidCharacters(d *Decoder, v bool) bool {
+	old := d.opts.RecoverInvalidCharacters
+	d.opts.RecoverInvalidCharacters = v
+	return old
+}

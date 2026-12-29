@@ -173,3 +173,16 @@ func BufferSize(n int) Options {
 func ReplaceInvalidCharacters(v bool) Options {
 	return xmlopts.NewOption(xmlopts.Options{Set: xmlopts.HasReplaceInvalidCharacters, ReplaceInvalidCharacters: v})
 }
+
+// RecoverInvalidCharacters makes the decoder replace each literal character
+// forbidden by XML 1.0 and each malformed UTF-8 byte with U+FFFD in text,
+// quoted ordinary attribute values and CDATA. By default these cause errors.
+// It does not change reference, name, namespace, markup or structural checks.
+// Permissive and Loose retain their separate rules. Encoding is unaffected.
+//
+// Recovery is lossy and can make distinct values identical. Use it only for
+// display or import of damaged data, never for signatures or identity checks.
+// Offsets, token size limits and raw innerxml refer to the original input.
+func RecoverInvalidCharacters(v bool) Options {
+	return xmlopts.NewOption(xmlopts.Options{Set: xmlopts.HasRecoverInvalidCharacters, RecoverInvalidCharacters: v})
+}

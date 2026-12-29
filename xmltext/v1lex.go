@@ -149,7 +149,7 @@ func (d *Decoder) checkAttrValue(val []byte, at int) error {
 		return err
 	}
 	if first >= 0 {
-		_, err = d.decodeFused(append(make([]byte, 0, len(val)), val[:first]...), val, first, at, false, true)
+		_, err = d.decodeFused(append(make([]byte, 0, len(val)), val[:first]...), val, first, at, decodeAttribute)
 	}
 	return err
 }

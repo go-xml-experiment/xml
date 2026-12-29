@@ -24,6 +24,18 @@
 // the same rules. MarshalEncode inherits the encoder setting unless overridden
 // for that call. The option has no effect on unmarshaling.
 //
+// To read damaged input from an external producer, explicitly enable
+// recovery on the decoder or pass it to Unmarshal or UnmarshalRead:
+//
+//	err := xml.Unmarshal(data, &value, xmltext.RecoverInvalidCharacters(true))
+//
+// Recovery replaces literal invalid characters in text, CDATA and ordinary
+// quoted attributes. Invalid character references such as &#x1; still fail
+// under the default reference rules. Namespace declarations are never
+// repaired. Fields tagged innerxml retain the original, possibly invalid
+// bytes. UnmarshalDecode inherits the decoder setting unless overridden
+// for that call. Recovery has the same data loss risks as replacement.
+//
 // # Elements and text
 //
 // A Go value is marshaled either as an element or as text. Text is what

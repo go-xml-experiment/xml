@@ -50,17 +50,18 @@ func LegacyOutput(v bool) Option {
 type Options struct {
 	Set uint32
 
-	MaxDepth          int
-	MaxTokenSize      int
-	MaxAttributes     int
-	SplitText         bool
-	AllowFragments    bool
-	Entities          map[string]string
-	AllowUnknownEntit bool
-	Permissive        bool
-	Loose             bool
-	AutoClose         []string
-	CharsetReader     func(label string, r io.Reader) (io.Reader, error)
+	MaxDepth                 int
+	MaxTokenSize             int
+	MaxAttributes            int
+	SplitText                bool
+	RecoverInvalidCharacters bool
+	AllowFragments           bool
+	Entities                 map[string]string
+	AllowUnknownEntit        bool
+	Permissive               bool
+	Loose                    bool
+	AutoClose                []string
+	CharsetReader            func(label string, r io.Reader) (io.Reader, error)
 
 	// Encoder options.
 	IndentPrefix             string
@@ -111,6 +112,7 @@ const (
 	HasRejectUnknownNames
 	HasOmitZeroFields
 	HasReplaceInvalidCharacters
+	HasRecoverInvalidCharacters
 )
 
 const (
@@ -132,6 +134,9 @@ func Join(opts ...Option) Options {
 		}
 		if o.Set&HasMaxAttributes != 0 {
 			out.MaxAttributes = o.MaxAttributes
+		}
+		if o.Set&HasRecoverInvalidCharacters != 0 {
+			out.RecoverInvalidCharacters = o.RecoverInvalidCharacters
 		}
 		if o.Set&HasSplitText != 0 {
 			out.SplitText = o.SplitText
