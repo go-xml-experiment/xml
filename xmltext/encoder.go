@@ -50,6 +50,7 @@ type Encoder struct {
 	closed  bool
 
 	legacy   bool
+	replace  bool
 	frags    bool
 	indentOn bool
 	ipre     string
@@ -161,6 +162,7 @@ func (e *Encoder) Reset(w io.Writer, opts ...Options) {
 		attrSet:  e.attrSet,
 		limit:    4096,
 		legacy:   o.LegacyOutput,
+		replace:  o.ReplaceInvalidCharacters,
 		ipre:     o.IndentPrefix,
 		iunit:    o.IndentUnit,
 	}
@@ -439,6 +441,8 @@ func (e *Encoder) attr(name Name, value []byte, rawStr string, haveStr bool) err
 	mode := escAttr
 	if e.legacy {
 		mode = escLegAttr
+	} else if isDeclName(name) {
+		mode = escNS
 	}
 	e.pbuf, err = e.escapeInto(e.pbuf, value, mode, 0)
 	if err != nil {
@@ -543,7 +547,7 @@ func (e *Encoder) eagerNSAttr(name Name, value []byte) error {
 		e.buf = append(e.buf, " xmlns:"...)
 		e.buf = append(e.buf, p...)
 		e.buf = append(e.buf, '=', '"')
-		if e.buf, err = e.escapeInto(e.buf, value, escAttr, 0); err != nil {
+		if e.buf, err = e.escapeInto(e.buf, value, escNS, 0); err != nil {
 			return e.fail(err)
 		}
 		e.buf = append(e.buf, '"')
@@ -558,7 +562,7 @@ func (e *Encoder) eagerNSAttr(name Name, value []byte) error {
 			e.buf = append(e.buf, " xmlns:"...)
 			e.buf = append(e.buf, d.prefix...)
 			e.buf = append(e.buf, '=', '"')
-			if e.buf, err = e.escapeInto(e.buf, unsafeBytes(d.uri), escAttr, 0); err != nil {
+			if e.buf, err = e.escapeInto(e.buf, unsafeBytes(d.uri), escNS, 0); err != nil {
 				return e.fail(err)
 			}
 			e.buf = append(e.buf, '"')
@@ -991,7 +995,7 @@ func (e *Encoder) startV2(f *encFrame, selfClose bool) error {
 		}
 		e.buf = append(e.buf, '=', '"')
 		var err error
-		e.buf, err = e.escapeInto(e.buf, unsafeBytes(d.uri), escAttr, 0)
+		e.buf, err = e.escapeInto(e.buf, unsafeBytes(d.uri), escNS, 0)
 		if err != nil {
 			return err
 		}
@@ -1348,7 +1352,7 @@ func (e *Encoder) cdata(b []byte, partial bool) error {
 			return e.failf("CDATA outside of the root element")
 		}
 	}
-	if !e.legacy {
+	if !e.legacy && !e.replace {
 		if err := e.checkChars(b); err != nil {
 			return e.fail(err)
 		}
@@ -1375,11 +1379,11 @@ func (e *Encoder) cdata(b []byte, partial bool) error {
 		if !ok {
 			break
 		}
-		e.buf = append(e.buf, before...)
+		e.appendCData(before)
 		e.buf = append(e.buf, "]]]]><![CDATA[>"...)
 		b, tail = after, 0
 	}
-	e.buf = append(e.buf, b...)
+	e.appendCData(b)
 	n := 0
 	for n < len(b) && n < 2 && b[len(b)-1-n] == ']' {
 		n++
@@ -1392,6 +1396,15 @@ func (e *Encoder) cdata(b []byte, partial bool) error {
 		e.endCData()
 	}
 	return e.maybeFlush()
+}
+
+func (e *Encoder) appendCData(b []byte) {
+	if e.replace {
+		// Replacement mode cannot return a character error.
+		e.buf, _ = e.escapeInto(e.buf, b, escCData, 0)
+	} else {
+		e.buf = append(e.buf, b...)
+	}
 }
 
 // checkChars reports invalid UTF-8 or a character XML forbids in b.
@@ -1519,7 +1532,11 @@ func (e *Encoder) markChild() {
 }
 
 // WriteRaw writes b unchanged and unchecked (for innerxml).
+// With ReplaceInvalidCharacters enabled, non-empty raw XML is rejected.
 func (e *Encoder) WriteRaw(b []byte) error {
+	if e.replace && len(b) > 0 {
+		return e.failf("cannot write raw XML with ReplaceInvalidCharacters")
+	}
 	if err := e.content(); err != nil {
 		return err
 	}

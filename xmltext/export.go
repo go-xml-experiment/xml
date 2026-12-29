@@ -68,3 +68,10 @@ func (export) PreferDefaultNamespace(e *Encoder) {
 
 // Capturing reports whether d has a capture active; see StartCapture.
 func (export) Capturing(d *Decoder) bool { return d.capturing }
+
+// SetReplaceInvalidCharacters scopes a MarshalEncode override to one call.
+func (export) SetReplaceInvalidCharacters(e *Encoder, v bool) bool {
+	old := e.replace
+	e.replace = v
+	return old
+}

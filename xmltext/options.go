@@ -162,3 +162,14 @@ func WithIndent(prefix, indent string) Options {
 func BufferSize(n int) Options {
 	return xmlopts.NewOption(xmlopts.Options{Set: xmlopts.HasBufferSize, BufferSize: n})
 }
+
+// ReplaceInvalidCharacters replaces each character forbidden by XML 1.0
+// and each byte of malformed UTF-8 with U+FFFD in text, ordinary attribute
+// values and CDATA. By default the encoder reports an error instead.
+// Names, namespace declarations, comments, processing instructions and
+// directives remain strict. Non-empty raw XML is rejected. Decoding is
+// unaffected. Replacement can make distinct values indistinguishable.
+// Avoid it for identifiers, signed XML or lossless round trips.
+func ReplaceInvalidCharacters(v bool) Options {
+	return xmlopts.NewOption(xmlopts.Options{Set: xmlopts.HasReplaceInvalidCharacters, ReplaceInvalidCharacters: v})
+}
