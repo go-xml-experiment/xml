@@ -192,6 +192,10 @@ func MarshalEncode(out *xmltext.Encoder, in any, opts ...Options) (err error) {
 	}
 	ms := new(marshalState)
 	o := xmlopts.Join(opts...)
+	if o.Set&xmlopts.HasReplaceInvalidCharacters != 0 {
+		old := export.SetReplaceInvalidCharacters(out, o.ReplaceInvalidCharacters)
+		defer export.SetReplaceInvalidCharacters(out, old)
+	}
 	if prev != nil {
 		o = xmlopts.Join(xmlopts.NewOption(prev.opts), xmlopts.NewOption(o))
 	}

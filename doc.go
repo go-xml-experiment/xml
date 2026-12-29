@@ -7,6 +7,23 @@
 // layer in [github.com/go-xml-experiment/xml/xmltext], as encoding/json/v2 is built on
 // encoding/json/jsontext.
 //
+// # Invalid characters
+//
+// Unlike encoding/xml, Marshal and MarshalWrite report malformed UTF-8 and
+// characters outside the XML 1.0 Char production by default. To migrate
+// display text such as filenames, log messages or external database values,
+// pass xmltext.ReplaceInvalidCharacters(true). For example:
+//
+//	data, err := xml.Marshal(value, xmltext.ReplaceInvalidCharacters(true))
+//
+// This substitutes U+FFFD in ordinary attributes, element text and CDATA.
+// It loses information. Distinct filenames can become identical, so avoid
+// replacement for identity checks, signed XML and lossless round trips.
+// Non-empty innerxml is rejected because it bypasses character and structure
+// checks. Custom marshalers and registered functions using the encoder follow
+// the same rules. MarshalEncode inherits the encoder setting unless overridden
+// for that call. The option has no effect on unmarshaling.
+//
 // # Elements and text
 //
 // A Go value is marshaled either as an element or as text. Text is what

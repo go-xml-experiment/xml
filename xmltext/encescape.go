@@ -10,6 +10,8 @@ import "unicode/utf8"
 const (
 	escText      = iota // v2 character data: & < \r, and > only as the end of "]]>"
 	escAttr             // v2 attribute value: & < " \t \n \r
+	escNS               // namespace declarations always require valid characters
+	escCData            // CDATA content between section splits
 	escLegText          // encoding/xml EncodeToken(CharData): " ' & < > \t \r (newline kept)
 	escLegTextNL        // encoding/xml escaped string content: as escLegText plus \n
 	escLegAttr          // encoding/xml attribute value: same as escLegTextNL
@@ -47,6 +49,8 @@ var escTable = func() (t [escModes][256]uint8) {
 	}
 	t[escText]['>'] = ecGTCond
 	t[escAttr]['"'], t[escAttr]['\t'], t[escAttr]['\n'] = ecQuot, ecTab, ecNL
+	t[escNS] = t[escAttr]
+	t[escCData]['&'], t[escCData]['<'], t[escCData]['\r'] = ecPlain, ecPlain, ecPlain
 	for _, m := range []int{escLegText, escLegTextNL, escLegAttr} {
 		t[m]['>'], t[m]['"'], t[m]['\''] = ecGT, ecQuot34, ecApos39
 		t[m]['\t'] = ecTab
@@ -63,11 +67,10 @@ var escStrings = [...]string{
 
 // escapeInto appends s to dst with the escapes of mode. carry is the number
 // of ']' bytes (0..2) that directly precede s in the output, for "]]>".
-// In the legacy modes invalid UTF-8 and forbidden characters become U+FFFD;
-// otherwise they are an error.
+// Legacy modes always replace invalid characters. Namespace URIs never do.
 func (e *Encoder) escapeInto(dst, s []byte, mode int, carry int) ([]byte, error) {
 	tab := &escTable[mode]
-	legacy := mode >= escLegText
+	replace := mode >= escLegText || e.replace && mode != escNS
 	last := 0
 	kernelAt := 0 // do not retry the vector kernel before this index (dense non-ASCII text)
 	for i := 0; i < len(s); {
@@ -98,7 +101,7 @@ func (e *Encoder) escapeInto(dst, s []byte, mode int, carry int) ([]byte, error)
 			}
 			r, n := utf8.DecodeRune(s[i:])
 			if r == utf8.RuneError && n == 1 || !validXMLRune(r) {
-				if !legacy {
+				if !replace {
 					return dst, errInvalidChar(s, i)
 				}
 				dst = append(dst, s[last:i]...)
@@ -110,7 +113,7 @@ func (e *Encoder) escapeInto(dst, s []byte, mode int, carry int) ([]byte, error)
 			i += n
 			continue
 		case ecCtl:
-			if !legacy {
+			if !replace {
 				return dst, errInvalidChar(s, i)
 			}
 			dst = append(dst, s[last:i]...)

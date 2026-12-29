@@ -63,10 +63,11 @@ type Options struct {
 	CharsetReader     func(label string, r io.Reader) (io.Reader, error)
 
 	// Encoder options.
-	IndentPrefix string
-	IndentUnit   string
-	LegacyOutput bool
-	BufferSize   int
+	IndentPrefix             string
+	IndentUnit               string
+	LegacyOutput             bool
+	ReplaceInvalidCharacters bool
+	BufferSize               int
 
 	RawNesting bool
 
@@ -109,6 +110,7 @@ const (
 	HasUnmarshalers
 	HasRejectUnknownNames
 	HasOmitZeroFields
+	HasReplaceInvalidCharacters
 )
 
 const (
@@ -157,6 +159,9 @@ func Join(opts ...Option) Options {
 		}
 		if o.Set&HasIndent != 0 {
 			out.IndentPrefix, out.IndentUnit = o.IndentPrefix, o.IndentUnit
+		}
+		if o.Set&HasReplaceInvalidCharacters != 0 {
+			out.ReplaceInvalidCharacters = o.ReplaceInvalidCharacters
 		}
 		if o.Set&HasLegacyOutput != 0 {
 			out.LegacyOutput = o.LegacyOutput
