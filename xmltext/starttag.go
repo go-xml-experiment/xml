@@ -234,17 +234,13 @@ func (d *Decoder) parseStartTag(bd boundary) error {
 			}
 		}
 		span := attrSpan{name: at + ns, colon: acolon, nameEnd: at + ns + len(an), val: at + vs, valEnd: at + ve, verbatim: first < 0}
-		if acolon >= 0 {
-			span.decl = string(an[:acolon]) == "xmlns"
-		} else {
-			span.decl = string(an) == "xmlns"
-		}
+		span.decl = isNamespaceDecl(an, acolon)
 		hasDecl = hasDecl || span.decl
 		if !span.verbatim {
 			// resolve now so errors surface here; store range in attrBuf
 			start := len(d.attrBuf)
 			d.attrBuf = slices.Grow(d.attrBuf, len(val))
-			d.attrBuf, err = d.decodeFused(append(d.attrBuf, val[:first]...), val, first, at+vs, false, true)
+			d.attrBuf, err = d.decodeFused(append(d.attrBuf, val[:first]...), val, first, at+vs, attributeKind(span.decl))
 			if err != nil {
 				return err
 			}
@@ -323,10 +319,11 @@ func (d *Decoder) readStartTag(pos int) (bool, error) {
 			}
 			ve++
 		}
+		decl := isNamespaceDecl(an, acolon)
 		val, valEnd, verbatim := pos+vs, pos+ve, true
 		if ve >= len(b) || b[ve] != q {
 			var ok bool
-			if ve, val, valEnd, verbatim, ok = d.wideValue(pos, vs, ve, q); !ok {
+			if ve, val, valEnd, verbatim, ok = d.wideValue(pos, vs, ve, q, decl); !ok {
 				return false, nil
 			}
 		}
@@ -336,15 +333,17 @@ func (d *Decoder) readStartTag(pos int) (bool, error) {
 				return false, nil
 			}
 		}
-		span := attrSpan{name: pos + ns, colon: acolon, nameEnd: pos + j, val: val, valEnd: valEnd, verbatim: verbatim}
-		if acolon >= 0 {
-			span.decl = string(an[:acolon]) == "xmlns"
-		} else {
-			span.decl = string(an) == "xmlns"
-		}
+		span := attrSpan{name: pos + ns, colon: acolon, nameEnd: pos + j, val: val, valEnd: valEnd, verbatim: verbatim, decl: decl}
 		hasDecl = hasDecl || span.decl
 		d.attrs = append(d.attrs, span)
 	}
+}
+
+func isNamespaceDecl(name []byte, colon int) bool {
+	if colon >= 0 {
+		name = name[:colon]
+	}
+	return string(name) == "xmlns"
 }
 
 // wideValue reads, for readStartTag, a quoted attribute value starting at
@@ -354,7 +353,7 @@ func (d *Decoder) readStartTag(pos int) (bool, error) {
 // relative to pos and the value as attrSpan holds it, or false if the value
 // does not end inside the buffer or has an error, which parseStartTag then
 // reports.
-func (d *Decoder) wideValue(pos, vs, pfxEnd int, q byte) (ve, val, valEnd int, verbatim, ok bool) {
+func (d *Decoder) wideValue(pos, vs, pfxEnd int, q byte, decl bool) (ve, val, valEnd int, verbatim, ok bool) {
 	b := d.buf[pos:]
 	k := bytes.IndexByte(b[pfxEnd:], q)
 	if k < 0 {
@@ -378,7 +377,7 @@ func (d *Decoder) wideValue(pos, vs, pfxEnd int, q byte) (ve, val, valEnd int, v
 	}
 	start := len(d.attrBuf)
 	d.attrBuf = slices.Grow(d.attrBuf, len(v))
-	if d.attrBuf, err = d.decodeFused(append(d.attrBuf, v[:first]...), v, first, pos+vs, false, true); err != nil {
+	if d.attrBuf, err = d.decodeFused(append(d.attrBuf, v[:first]...), v, first, pos+vs, attributeKind(decl)); err != nil {
 		return 0, 0, 0, false, false
 	}
 	return ve, start, len(d.attrBuf), false, true

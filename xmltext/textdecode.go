@@ -4,11 +4,14 @@
 
 package xmltext
 
-import "encoding/binary"
+import (
+	"encoding/binary"
+	"unicode/utf8"
+)
 
 // scanText validates body up to the first character that forces decoding
-// ('&' when amps is set, or '\r') and returns its index, or -1 if body is
-// entirely valid and verbatim.
+// ('&' when amps is set, '\r', or a character to recover) and returns its
+// index, or -1 if body is entirely valid and verbatim.
 func (d *Decoder) scanText(body []byte, at int, bracket, amps bool) (int, error) {
 	d.pendChar = nil
 	cool := 0
@@ -37,6 +40,9 @@ func (d *Decoder) scanText(body []byte, at int, bracket, amps bool) (int, error)
 			case cCR:
 				return i, nil
 			case cBad:
+				if d.opts.RecoverInvalidCharacters {
+					return i, nil
+				}
 				if err := d.charProblem(body, i, at, flagsOf(bracket, amps, true)); err != nil {
 					return 0, err
 				}
@@ -47,6 +53,9 @@ func (d *Decoder) scanText(body []byte, at int, bracket, amps bool) (int, error)
 				}
 				n := seqLen(body[i:])
 				if n == 0 {
+					if d.opts.RecoverInvalidCharacters {
+						return i, nil
+					}
 					if err := d.charProblem(body, i, at, flagsOf(bracket, amps, false)); err != nil {
 						return 0, err
 					}
@@ -102,10 +111,28 @@ func (d *Decoder) deferChar(e error) bool {
 	return true
 }
 
+type decodeKind uint8
+
+const (
+	decodeText decodeKind = iota
+	decodeCData
+	decodeAttribute
+	decodeNamespace
+)
+
+func attributeKind(decl bool) decodeKind {
+	if decl {
+		return decodeNamespace
+	}
+	return decodeAttribute
+}
+
 // decodeFused validates body[from:] and appends it to dst with references
 // (if amps) and line endings resolved, in a single pass. dst already holds
 // the decoded form of body[:from].
-func (d *Decoder) decodeFused(dst, body []byte, from, at int, bracket, amps bool) ([]byte, error) {
+func (d *Decoder) decodeFused(dst, body []byte, from, at int, kind decodeKind) ([]byte, error) {
+	bracket, amps := kind == decodeText, kind != decodeCData
+	replace := d.opts.RecoverInvalidCharacters && kind != decodeNamespace
 	run, cool := from, 0
 	cls := &textClass
 	if !bracket && amps && !d.perm { // attribute value
@@ -244,25 +271,30 @@ func (d *Decoder) decodeFused(dst, body []byte, from, at int, bracket, amps bool
 				run = i
 				i, cool = skipPlain(body, i, cool)
 			}
-		case cBad:
-			if err := d.charProblem(body, i, at, flagsOf(bracket, amps, true)); err != nil {
-				return dst, err
-			}
-			i++
 		case cHigh:
 			if plain3(body[i:]) {
 				i += 3
 				continue
 			}
-			n := seqLen(body[i:])
-			if n == 0 {
-				if err := d.charProblem(body, i, at, flagsOf(bracket, amps, false)); err != nil {
-					return dst, err
-				}
-				i++
+			if n := seqLen(body[i:]); n != 0 {
+				i += n
 				continue
 			}
-			i += n
+			fallthrough
+		case cBad:
+			if replace {
+				// Consume U+FFFE and U+FFFF whole, controls and malformed bytes individually.
+				_, width := utf8.DecodeRune(body[i:])
+				dst = append(dst, body[run:i]...)
+				dst = append(dst, "�"...)
+				i += width
+				run = i
+				continue
+			}
+			if err := d.charProblem(body, i, at, flagsOf(bracket, amps, body[i] < utf8.RuneSelf)); err != nil {
+				return dst, err
+			}
+			i++
 		case cBracket:
 			if bracket && i+2 < len(body) && body[i+1] == ']' && body[i+2] == '>' {
 				return dst, d.syntaxErr(d.bracketErrAt(at, i), "unescaped ]]> not in CDATA section")

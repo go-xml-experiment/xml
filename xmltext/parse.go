@@ -15,7 +15,7 @@ import (
 
 // scratchFor returns the empty decode scratch with room for n bytes. A
 // reference never decodes to more bytes than it takes in the source (custom
-// entities can, and append then grows the slice), so n is the raw length.
+// entities and character recovery can, and append then grows the slice), so n is the raw length.
 // The old contents are dead, so a larger buffer is made rather than grown:
 // make leaves the pages of fresh memory untouched, and nothing is copied.
 func (d *Decoder) scratchFor(n int) []byte {
@@ -54,7 +54,7 @@ func (d *Decoder) finishText(bd boundary, first int) error {
 	if first >= 0 {
 		var err error
 		d.scratch = d.scratchFor(len(body))
-		d.scratch, err = d.decodeFused(append(d.scratch, body[:first]...), body, first, start, true, true)
+		d.scratch, err = d.decodeFused(append(d.scratch, body[:first]...), body, first, start, decodeText)
 		if err != nil {
 			return err
 		}
@@ -112,7 +112,7 @@ func (d *Decoder) parseCData(bd boundary) error {
 	d.verbatim = first < 0
 	if first >= 0 {
 		d.scratch = d.scratchFor(len(body))
-		d.scratch, err = d.decodeFused(append(d.scratch, body[:first]...), body, first, s, false, false)
+		d.scratch, err = d.decodeFused(append(d.scratch, body[:first]...), body, first, s, decodeCData)
 		if err != nil {
 			return err
 		}
