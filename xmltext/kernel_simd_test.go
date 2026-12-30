@@ -39,3 +39,30 @@ func TestSIMDTextWidth(t *testing.T) {
 		b[i] = original
 	}
 }
+
+// Exercise both sides of vector boundaries and every partial load length.
+func TestSIMDVectorTails(t *testing.T) {
+	width := (simd.Uint8s{}).Len()
+	b := bytes.Repeat([]byte{'a'}, 3*width)
+	for n := width; n <= len(b); n++ {
+		for _, i := range []int{width - 1, width, width + 1, n - 1} {
+			if i >= n {
+				continue
+			}
+			for _, c := range []byte{0, '&', '<', ']', '>', '"', '\'', 0x80, 0xff} {
+				b[i] = c
+				want := plainExact(b[:n])
+				if c == '<' {
+					want = i
+				}
+				if got := scanPrefix(b[:n], '<'); got > want || want-got >= 16 {
+					t.Fatalf("scan length=%d byte=%x at %d: got %d, want %d", n, c, i, got, want)
+				}
+				if got, want := escPrefix(b[:n]), escExact(b[:n]); got > want || want-got >= 16 {
+					t.Fatalf("escape length=%d byte=%x at %d: got %d, want %d", n, c, i, got, want)
+				}
+				b[i] = 'a'
+			}
+		}
+	}
+}

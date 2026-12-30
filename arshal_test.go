@@ -659,3 +659,22 @@ func TestNonByteArray(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestMarshalResultOwnership(t *testing.T) {
+	type doc struct {
+		Text string `xml:",chardata"`
+	}
+	for _, n := range []int{32, maxPooled - len("<doc></doc>"), maxPooled + 1} {
+		text := strings.Repeat("a", n)
+		first, err := Marshal(doc{text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Marshal(doc{strings.Repeat("b", n)}); err != nil {
+			t.Fatal(err)
+		}
+		if string(first) != "<doc>"+text+"</doc>" {
+			t.Errorf("later Marshal overwrote result for %d bytes of text", n)
+		}
+	}
+}

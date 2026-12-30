@@ -163,6 +163,10 @@ func Marshal(in any, opts ...Options) (out []byte, err error) {
 	if err := st.enc.Flush(); err != nil {
 		return nil, err
 	}
+	// putEncoderState discards oversized buffers, so the caller can own this one.
+	if st.buf.Cap() > maxPooled {
+		return st.buf.Bytes(), nil
+	}
 	return bytes.Clone(st.buf.Bytes()), nil
 }
 
