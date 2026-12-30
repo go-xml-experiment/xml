@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-//go:build goexperiment.simd && arm64 && go1.27
+//go:build go1.28 && goexperiment.simdstable && arm64 && !xmlnosimd
 
 package xmltext
 
@@ -24,7 +24,7 @@ func tagStopSIMD(b []byte) int {
 	for ; i+16 <= len(b); i += 16 {
 		x := archsimd.LoadUint8x16(b[i:])
 		w := x.Equal(gt).Or(x.Equal(dq)).Or(x.Equal(sq)).ToInt8x16().ConvertToUint8().ReshapeToUint64s()
-		l, h := w.GetElem(0), w.GetElem(1)
+		l, h := w.Elem(0), w.Elem(1)
 		if l|h == 0 {
 			continue
 		}

@@ -111,19 +111,17 @@ type Decoder struct {
 	legacyRefStart int64          // absolute start of a pending named reference, or -1
 
 	// effective rule set derived from opts at reset
-	perm        bool // v1 Strict=true acceptance rules
-	direct      bool // strict profile without SplitText: ReadToken may read tokens itself (readDirect)
-	loose       bool // v1 Strict=false acceptance rules
-	frags       bool
-	raw         bool  // RawNesting: no stack, no matching
-	rawDecl     bool  // RawNesting: the last start tag declares a namespace
-	pendChar    error // permissive profiles: first bad-character error of the current text run
-	unknownOK   bool
-	illegalRef  bool // appendRef met a numeric reference to a char XML forbids
-	illegalRune rune
-	started     bool  // the first boundary search has run (the byte order mark is settled)
-	docStart    int64 // stream offset of the document's first byte: 3 after a UTF-8 byte order mark
-	refMax      int   // default profile: longest "&name;" scanned for a reference, from the longest registered entity name
+	perm      bool // v1 Strict=true acceptance rules
+	direct    bool // strict profile without SplitText: ReadToken may read tokens itself (readDirect)
+	loose     bool // v1 Strict=false acceptance rules
+	frags     bool
+	raw       bool  // RawNesting: no stack, no matching
+	rawDecl   bool  // RawNesting: the last start tag declares a namespace
+	pendChar  error // permissive profiles: first bad-character error of the current text run
+	unknownOK bool
+	started   bool  // the first boundary search has run (the byte order mark is settled)
+	docStart  int64 // stream offset of the document's first byte: 3 after a UTF-8 byte order mark
+	refMax    int   // default profile: longest "&name;" scanned for a reference, from the longest registered entity name
 
 	r              io.Reader
 	charsetPending io.Reader // converter starts on the next operation, preserving the PI view

@@ -1,2 +1,4 @@
 bench/out/
 bench/rust/target/
+bench/standalone/results.txt
+.DS_Store

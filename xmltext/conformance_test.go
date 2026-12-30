@@ -243,6 +243,16 @@ var confCases = func() []confCase {
 	return cs
 }()
 
+func TestDenseCharacterReferences(t *testing.T) {
+	toks, err := confRead(t, `<r>a&amp;b&#65;&#xD55c;c&lt;&#x10ffff;</r>`)
+	if err != nil || confText(toks) != "a&bA한c<\U0010FFFF" {
+		t.Fatalf("adjacent references: %q, %v", confText(toks), err)
+	}
+	if _, err := confRead(t, `<r>&#x100000041;</r>`); err == nil {
+		t.Fatal("accepted overflowing hexadecimal character reference")
+	}
+}
+
 // TestStrictProfileConformance fixes the default profile's reading of the inputs
 // in review items 7 and 11 (XML declaration placement and grammar, PI targets,
 // attribute value normalization, character reference digits).

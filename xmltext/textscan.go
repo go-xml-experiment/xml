@@ -49,12 +49,8 @@ func scanTextRun(b []byte, from, first int) (int, int, int) {
 	if first >= 0 {
 		return findLT(b, from, first)
 	}
-	// One loop looks for '<' and checks the bytes at once, a word at a time
-	// where the words are plain ASCII. Dense text (non-ASCII, references)
-	// is checked byte by byte, and a separate search for '<' would only add
-	// a pass. On plain ASCII two passes cost less: the vectorized search
-	// for '<', then a word loop that does not look for it. So after
-	// plainRun plain words in a row the loop hands over to the two passes.
+	// Check short runs inline. On long runs SIMD checks for '<' and
+	// special bytes together. The scalar path searches for '<' separately.
 	i := from
 	cool, plain := 0, 0
 	for i < len(b) {
@@ -65,10 +61,13 @@ func scanTextRun(b []byte, from, first int) (int, int, int) {
 				if m == 0 {
 					i += 8
 					if plain++; plain == plainRun {
-						if i < len(b) && b[i] == '<' { // a run of plainRun words exactly
+						if i < len(b) && b[i] == '<' {
 							return i, -1, textDone
 						}
-						return scanTextLong(b, i)
+						if !simdKernels {
+							return scanTextLong(b, i)
+						}
+						i += scanPrefix(b[i:], '<')
 					}
 					continue
 				}
@@ -77,6 +76,11 @@ func scanTextRun(b []byte, from, first int) (int, int, int) {
 				if b[i] == '<' {
 					return i, -1, textDone
 				}
+			} else if simdKernels && i >= 32 && len(b)-i >= 64 && plain3(b[i:]) {
+				i += plain3Prefix(b[i:])
+				plain = 0
+				cool = i + 24
+				continue
 			}
 			// A word with non-ASCII bytes goes to the byte loop as it is: dense
 			// text is cheaper to walk than to mask.
@@ -135,10 +139,6 @@ var scanClass = func() [256]uint8 {
 }()
 
 const cLT = 7
-
-// plainRun is how many plain ASCII words in a row make scanTextRun search
-// for '<' before it checks the rest of the run.
-const plainRun = 8
 
 // scanTextLong is scanTextRun from b[i:] in two passes.
 func scanTextLong(b []byte, i int) (int, int, int) {

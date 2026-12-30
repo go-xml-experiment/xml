@@ -22,7 +22,7 @@ the existing section splitting.
 ## Measurements
 
 Apple M4, darwin/arm64, Go 1.27.5. Baseline production code at 5b6beaf.
-Run from the repository root with and without `GOEXPERIMENT=simd`.
+The historical run used builds with and without `GOEXPERIMENT=simd`. For current comparisons, run the command below on Go 1.28+ and repeat with `-tags=xmlnosimd`.
 
 ```sh
 go test -run '^$' -bench '^BenchmarkCharacters' -benchtime=60ms -count=6 .

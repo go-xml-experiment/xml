@@ -1,21 +1,24 @@
 #!/bin/sh
 # Writer comparison on the six inputs (plan 7.E writer row): Go xmltext Encoder
-# (default and LegacyOutput, scalar build and GOEXPERIMENT=simd build),
-# encoding/xml Encoder, Woodstox XMLStreamWriter, quick-xml Writer. Each writes
+# (default and LegacyOutput, scalar build and Go 1.28 SIMD build),
+# frozen internal/legacyxml Encoder, Woodstox XMLStreamWriter, quick-xml Writer. Each writes
 # the same in-memory event list (loaded outside the timed region) to memory;
 # every output is re-read with the strict xmltext reader and must give the
-# input's events and checksum. Wrap in tools/performance_lock.py.
+# input's events and checksum.
 # usage: bench/crosswriter.sh OUTDIR [runs] [warmups]
 # env:   XML_BENCH_STAX=path to the 16 MiB file; JAVA_HOME
 set -e
-cd "$(dirname "$0")"
 OUT=${1:?outdir}; RUNS=${2:-10}; WARM=${3:-3}
+mkdir -p "$OUT"
+OUT=$(cd "$OUT" && pwd)
+cd "$(dirname "$0")"
 mkdir -p "$OUT/classes" "$OUT/wout"
+sh check-simd.sh
 M2=$HOME/.m2/repository
-CP=$M2/com/fasterxml/woodstox/woodstox-core/6.7.0/woodstox-core-6.7.0.jar:$M2/org/codehaus/woodstox/stax2-api/4.2.2/stax2-api-4.2.2.jar
+CP=${XML_BENCH_CP:-$M2/com/fasterxml/woodstox/woodstox-core/6.7.0/woodstox-core-6.7.0.jar:$M2/org/codehaus/woodstox/stax2-api/4.2.2/stax2-api-4.2.2.jar}
 JAVA=${JAVA_HOME:+$JAVA_HOME/bin/}java; JAVAC=${JAVA_HOME:+$JAVA_HOME/bin/}javac
 $JAVAC -cp "$CP" -d "$OUT/classes" java/WriterBench.java
-(cd .. && go build -o "$OUT/gw" ./bench/gowriter && GOEXPERIMENT=simd go build -o "$OUT/gw-simd" ./bench/gowriter)
+(cd .. && go build -tags=xmlnosimd -o "$OUT/gw" ./bench/gowriter && go build -o "$OUT/gw-simd" ./bench/gowriter)
 (cd rust && CARGO_TARGET_DIR="$OUT/rust-target" cargo build --release --offline -q)
 set -- corpus/*MiB.xml
 if [ -n "${XML_BENCH_STAX:-}" ]; then set -- "$@" "$XML_BENCH_STAX"; fi
@@ -32,7 +35,7 @@ done
 python3 - "$OUT" "$@" <<'PY'
 import json,os,statistics,sys
 out,files=sys.argv[1],sys.argv[2:]
-cols=[('quick-xml','quick-xml'),('xmltext','xmltext'),('xmltext SIMD','xmltext-simd'),('xmltext legacy bytes','xmltext-legacy'),('Woodstox','woodstox'),('encoding/xml','std')]
+cols=[('quick-xml','quick-xml'),('xmltext scalar','xmltext'),('xmltext SIMD','xmltext-simd'),('xmltext legacy scalar','xmltext-legacy'),('xmltext legacy SIMD','xmltext-legacy-simd'),('Woodstox','woodstox'),('Frozen XML','std')]
 print('| input | '+' | '.join(c for c,_ in cols)+' |'); print('|---|'+'---:|'*len(cols))
 for f in files:
     b=os.path.basename(f)[:-4]; row=[]

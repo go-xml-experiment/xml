@@ -1,0 +1,73 @@
+goos: darwin
+goarch: arm64
+                                  │  stdlib.txt  │                v1.txt                │               root.txt                │              xmltext.txt              │
+                                  │    sec/op    │    sec/op     vs base                │   sec/op     vs base                  │   sec/op     vs base                  │
+Token/ASCII1MiB.xml-10               6.928m ± 2%    1.239m ± 2%  -82.12% (p=0.000 n=10)                                           2.203m ± 0%  -68.21% (p=0.000 n=10)
+Token/EntityHeavy1MiB.xml-10         9.939m ± 1%    2.850m ± 1%  -71.32% (p=0.000 n=10)                                           1.927m ± 2%  -80.61% (p=0.000 n=10)
+Token/KoreanUTF81MiB.xml-10          6.910m ± 1%    1.542m ± 2%  -77.69% (p=0.000 n=10)                                           2.475m ± 0%  -64.19% (p=0.000 n=10)
+Token/Mixed1MiB.xml-10              10.971m ± 1%    5.209m ± 0%  -52.52% (p=0.000 n=10)                                           2.529m ± 2%  -76.95% (p=0.000 n=10)
+Token/Runtime16MiB.xml-10           174.11m ± 2%    73.02m ± 2%  -58.06% (p=0.000 n=10)                                           36.98m ± 2%  -78.76% (p=0.000 n=10)
+Token/TagHeavy1MiB.xml-10           18.735m ± 1%   15.835m ± 1%  -15.48% (p=0.000 n=10)                                           5.326m ± 3%  -71.57% (p=0.000 n=10)
+Token/attributes-generated.xml-10    9.706m ± 1%    4.377m ± 0%  -54.91% (p=0.000 n=10)                                           2.196m ± 3%  -77.37% (p=0.000 n=10)
+Token/namespaces-generated.xml-10   10.720m ± 0%    6.406m ± 1%  -40.24% (p=0.000 n=10)                                           2.908m ± 1%  -72.87% (p=0.000 n=10)
+Token/small.xml-10                  1249.0n ± 1%   1111.5n ± 1%  -11.01% (p=0.000 n=10)                                           612.3n ± 1%  -50.98% (p=0.000 n=10)
+Unmarshal/Mixed1MiB-10              13.140m ± 1%    4.809m ± 1%  -63.40% (p=0.000 n=10)   2.632m ± 0%  -79.97% (p=0.000 n=10)
+Unmarshal/Runtime16MiB-10           223.69m ± 1%    80.66m ± 2%  -63.94% (p=0.000 n=10)   43.26m ± 1%  -80.66% (p=0.000 n=10)
+Marshal/Mixed1MiB-10                 2.979m ± 1%    2.065m ± 1%  -30.68% (p=0.000 n=10)   1.553m ± 0%  -47.88% (p=0.000 n=10)
+Marshal/Runtime16MiB-10              65.45m ± 1%    40.18m ± 0%  -38.62% (p=0.000 n=10)   28.11m ± 1%  -57.05% (p=0.000 n=10)
+geomean                              8.531m         3.786m       -55.62%                  8.396m       -69.48%                ¹   1.399m       -72.41%                ¹
+¹ benchmark set differs from baseline; geomeans may not be comparable
+
+                                  │  stdlib.txt  │                 v1.txt                 │                 root.txt                 │               xmltext.txt                │
+                                  │     B/s      │      B/s       vs base                 │      B/s       vs base                   │      B/s       vs base                   │
+Token/ASCII1MiB.xml-10              144.3Mi ± 2%    807.1Mi ± 2%  +459.23% (p=0.000 n=10)                                               454.0Mi ± 0%  +214.57% (p=0.000 n=10)
+Token/EntityHeavy1MiB.xml-10        100.6Mi ± 1%    350.9Mi ± 1%  +248.72% (p=0.000 n=10)                                               518.8Mi ± 2%  +415.62% (p=0.000 n=10)
+Token/KoreanUTF81MiB.xml-10         144.7Mi ± 1%    648.7Mi ± 2%  +348.22% (p=0.000 n=10)                                               404.1Mi ± 0%  +179.23% (p=0.000 n=10)
+Token/Mixed1MiB.xml-10              91.15Mi ± 1%   191.97Mi ± 0%  +110.62% (p=0.000 n=10)                                              395.35Mi ± 2%  +333.75% (p=0.000 n=10)
+Token/Runtime16MiB.xml-10           91.90Mi ± 2%   219.13Mi ± 2%  +138.45% (p=0.000 n=10)                                              432.67Mi ± 2%  +370.83% (p=0.000 n=10)
+Token/TagHeavy1MiB.xml-10           53.38Mi ± 1%    63.15Mi ± 1%   +18.31% (p=0.000 n=10)                                              187.75Mi ± 3%  +251.74% (p=0.000 n=10)
+Token/attributes-generated.xml-10   74.28Mi ± 1%   164.73Mi ± 0%  +121.77% (p=0.000 n=10)                                              328.26Mi ± 3%  +341.91% (p=0.000 n=10)
+Token/namespaces-generated.xml-10   69.75Mi ± 0%   116.72Mi ± 1%   +67.34% (p=0.000 n=10)                                              257.13Mi ± 1%  +268.64% (p=0.000 n=10)
+Token/small.xml-10                  87.04Mi ± 1%    97.82Mi ± 1%   +12.38% (p=0.000 n=10)                                              177.56Mi ± 1%  +103.99% (p=0.000 n=10)
+Unmarshal/Mixed1MiB-10              76.10Mi ± 1%   207.95Mi ± 1%  +173.25% (p=0.000 n=10)   379.91Mi ± 0%  +399.20% (p=0.000 n=10)
+Unmarshal/Runtime16MiB-10           71.53Mi ± 1%   198.37Mi ± 1%  +177.35% (p=0.000 n=10)   369.85Mi ± 1%  +417.09% (p=0.000 n=10)
+Marshal/Mixed1MiB-10                233.2Mi ± 1%    336.4Mi ± 1%   +44.25% (p=0.000 n=10)    434.9Mi ± 0%   +86.47% (p=0.000 n=10)
+Marshal/Runtime16MiB-10             242.0Mi ± 1%    394.2Mi ± 0%   +62.91% (p=0.000 n=10)    563.4Mi ± 1%  +132.84% (p=0.000 n=10)
+geomean                             102.0Mi         229.9Mi       +125.32%                   430.7Mi       +225.37%                ¹    329.5Mi       +262.51%                ¹
+¹ benchmark set differs from baseline; geomeans may not be comparable
+
+                                  │    stdlib.txt    │                  v1.txt                  │                root.txt                │               xmltext.txt               │
+                                  │       B/op       │      B/op        vs base                 │     B/op      vs base                  │     B/op      vs base                   │
+Token/ASCII1MiB.xml-10                  2.001Mi ± 0%      2.783Mi ± 0%   +39.11% (p=0.000 n=10)                                            2.782Mi ± 0%   +39.04% (p=0.000 n=10)
+Token/EntityHeavy1MiB.xml-10            1.001Mi ± 0%      3.783Mi ± 0%  +278.10% (p=0.000 n=10)                                            3.782Mi ± 0%  +277.95% (p=0.000 n=10)
+Token/KoreanUTF81MiB.xml-10             2.001Mi ± 0%      2.783Mi ± 0%   +39.12% (p=0.000 n=10)                                            2.782Mi ± 0%   +39.04% (p=0.000 n=10)
+Token/Mixed1MiB.xml-10                7234.72Ki ± 0%    4108.46Ki ± 0%   -43.21% (p=0.000 n=10)                                            38.25Ki ± 0%   -99.47% (p=0.000 n=10)
+Token/Runtime16MiB.xml-10           104092.80Ki ± 0%   54311.65Ki ± 0%   -47.82% (p=0.000 n=10)                                            38.73Ki ± 0%   -99.96% (p=0.000 n=10)
+Token/TagHeavy1MiB.xml-10            31949.09Ki ± 0%   17242.59Ki ± 0%   -46.03% (p=0.000 n=10)                                            37.12Ki ± 0%   -99.88% (p=0.000 n=10)
+Token/attributes-generated.xml-10    11250.75Ki ± 0%    4227.47Ki ± 0%   -62.43% (p=0.000 n=10)                                            38.50Ki ± 0%   -99.66% (p=0.000 n=10)
+Token/namespaces-generated.xml-10     7626.41Ki ± 0%    4164.76Ki ± 0%   -45.39% (p=0.000 n=10)                                            38.20Ki ± 0%   -99.50% (p=0.000 n=10)
+Token/small.xml-10                       1528.0 ± 0%       2624.0 ± 0%   +71.73% (p=0.000 n=10)                                              672.0 ± 0%   -56.02% (p=0.000 n=10)
+Unmarshal/Mixed1MiB-10                 11.508Mi ± 0%      2.677Mi ± 0%   -76.74% (p=0.000 n=10)   2.365Mi ± 0%  -79.45% (p=0.000 n=10)
+Unmarshal/Runtime16MiB-10              182.17Mi ± 0%      56.06Mi ± 0%   -69.23% (p=0.000 n=10)   48.24Mi ± 0%  -73.52% (p=0.000 n=10)
+Marshal/Mixed1MiB-10                    2.936Mi ± 0%      2.495Mi ± 0%   -15.02% (p=0.000 n=10)   3.174Mi ± 0%   +8.13% (p=0.000 n=10)
+Marshal/Runtime16MiB-10                 64.14Mi ± 0%      40.00Mi ± 0%   -37.63% (p=0.000 n=10)   55.84Mi ± 0%  -12.93% (p=0.000 n=10)
+geomean                                 5.501Mi           3.995Mi        -27.37%                  11.93Mi       -52.42%                ¹   105.8Ki        -96.31%                ¹
+¹ benchmark set differs from baseline; geomeans may not be comparable
+
+                                  │   stdlib.txt    │                 v1.txt                  │                root.txt                │              xmltext.txt              │
+                                  │    allocs/op    │    allocs/op     vs base                │  allocs/op   vs base                   │ allocs/op   vs base                   │
+Token/ASCII1MiB.xml-10                   24.00 ± 0%        17.00 ± 0%  -29.17% (p=0.000 n=10)                                            10.00 ± 0%   -58.33% (p=0.000 n=10)
+Token/EntityHeavy1MiB.xml-10             23.00 ± 0%        18.00 ± 0%  -21.74% (p=0.000 n=10)                                            11.00 ± 0%   -52.17% (p=0.000 n=10)
+Token/KoreanUTF81MiB.xml-10              24.00 ± 0%        17.00 ± 0%  -29.17% (p=0.000 n=10)                                            10.00 ± 0%   -58.33% (p=0.000 n=10)
+Token/Mixed1MiB.xml-10                217870.0 ± 0%     102250.0 ± 0%  -53.07% (p=0.000 n=10)                                            129.0 ± 0%   -99.94% (p=0.000 n=10)
+Token/Runtime16MiB.xml-10            3125796.0 ± 0%    1360831.0 ± 0%  -56.46% (p=0.000 n=10)                                            152.0 ± 0%  -100.00% (p=0.000 n=10)
+Token/TagHeavy1MiB.xml-10           734003.000 ± 0%   419439.000 ± 0%  -42.86% (p=0.000 n=10)                                            7.000 ± 0%  -100.00% (p=0.000 n=10)
+Token/attributes-generated.xml-10     216010.0 ± 0%      84150.0 ± 0%  -61.04% (p=0.000 n=10)                                            144.0 ± 0%   -99.93% (p=0.000 n=10)
+Token/namespaces-generated.xml-10     240020.0 ± 0%      96088.0 ± 0%  -59.97% (p=0.000 n=10)                                            141.0 ± 0%   -99.94% (p=0.000 n=10)
+Token/small.xml-10                       31.00 ± 0%        32.00 ± 0%   +3.23% (p=0.000 n=10)                                            10.00 ± 0%   -67.74% (p=0.000 n=10)
+Unmarshal/Mixed1MiB-10                 299.59k ± 0%       40.87k ± 0%  -86.36% (p=0.000 n=10)   27.25k ± 0%   -90.90% (p=0.000 n=10)
+Unmarshal/Runtime16MiB-10              4600.4k ± 0%      1024.9k ± 0%  -77.72% (p=0.000 n=10)   563.6k ± 0%   -87.75% (p=0.000 n=10)
+Marshal/Mixed1MiB-10                  13636.00 ± 0%        10.00 ± 0%  -99.93% (p=0.000 n=10)    12.00 ± 0%   -99.91% (p=0.000 n=10)
+Marshal/Runtime16MiB-10              512475.00 ± 0%        26.00 ± 4%  -99.99% (p=0.000 n=10)    22.00 ± 0%  -100.00% (p=0.000 n=10)
+geomean                                 20.35k            2.860k       -85.95%                  1.419k        -99.55%                ¹   31.51        -99.48%                ¹
+¹ benchmark set differs from baseline; geomeans may not be comparable

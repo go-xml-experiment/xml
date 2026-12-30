@@ -6,14 +6,17 @@
 # Plus Go "gen" (record generation alone) to show how much of the time is not the writer.
 # usage: bench/staxwriter.sh OUTDIR   (env JAVA_HOME, STAX_XML_DIST)
 set -e
-cd "$(dirname "$0")"
 OUT=${1:?outdir}; N=12798
+mkdir -p "$OUT"
+OUT=$(cd "$OUT" && pwd)
+cd "$(dirname "$0")"
 mkdir -p "$OUT/classes"
+sh check-simd.sh
 M2=$HOME/.m2/repository
-CP=$M2/com/fasterxml/woodstox/woodstox-core/6.7.0/woodstox-core-6.7.0.jar:$M2/org/codehaus/woodstox/stax2-api/4.2.2/stax2-api-4.2.2.jar
+CP=${XML_BENCH_CP:-$M2/com/fasterxml/woodstox/woodstox-core/6.7.0/woodstox-core-6.7.0.jar:$M2/org/codehaus/woodstox/stax2-api/4.2.2/stax2-api-4.2.2.jar}
 JAVA=${JAVA_HOME:+$JAVA_HOME/bin/}java; JAVAC=${JAVA_HOME:+$JAVA_HOME/bin/}javac
 $JAVAC -cp "$CP" -d "$OUT/classes" java/StaxWriterBench.java
-(cd .. && go build -o "$OUT/gws" ./bench/gowriterstax && GOEXPERIMENT=simd go build -o "$OUT/gws-simd" ./bench/gowriterstax)
+(cd .. && go build -tags=xmlnosimd -o "$OUT/gws" ./bench/gowriterstax && go build -o "$OUT/gws-simd" ./bench/gowriterstax)
 (cd rust && CARGO_TARGET_DIR="$OUT/rust-target" cargo build --release --offline -q)
 for i in 1 2 3 4 5; do
   "$OUT/gws" cold $N "$OUT/go.xml" xmltext > "$OUT/cold-xmltext-$i.json"
@@ -34,7 +37,7 @@ if [ -n "${STAX_XML_DIST:-}" ]; then node node/staxwriter.mjs steady $N 3 5 > "$
 python3 - "$OUT" <<'PY'
 import json,os,statistics,sys
 out=sys.argv[1]
-names=[('quick-xml','quick-xml'),('xmltext','xmltext'),('xmltext-legacy','xmltext-legacy'),('std','encoding/xml'),('woodstox','Woodstox'),('stax-xml','stax-xml (Node)')]
+names=[('quick-xml','quick-xml'),('xmltext','xmltext scalar'),('xmltext-legacy','xmltext-legacy scalar'),('std','Frozen XML'),('woodstox','Woodstox'),('stax-xml','stax-xml (Node)')]
 mib=10775015/1048576
 print('| runtime | cold, 5 processes (median) | steady state, after warm-up |'); print('|---|---:|---:|')
 for k,label in names:
@@ -45,7 +48,7 @@ for k,label in names:
     if os.path.exists(sp):
         s=statistics.median(json.load(open(sp))['seconds']); st=f"{s*1e3:.1f} ms / {mib/s:,.0f} MiB/s"
     print(f'| {label} | {cold} | {st} |')
-for extra,label in (('xmltext-simd','xmltext, GOEXPERIMENT=simd'),('go-generation-only','Go record generation alone (no writer)')):
+for extra,label in (('xmltext-simd','xmltext, Go 1.28 SIMD'),('go-generation-only','Go record generation alone (no writer)')):
     s=statistics.median(json.load(open(os.path.join(out,f'steady-{extra}.json')))['seconds'])
     print(f'| {label} | - | {s*1e3:.1f} ms / {mib/s:,.0f} MiB/s |')
 PY

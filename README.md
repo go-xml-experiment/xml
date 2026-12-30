@@ -1,47 +1,74 @@
 # xml
 
-An experimental XML module for Go: a strict, namespace-aware streaming parser,
-a v2 marshaling API, and a faster drop-in replacement for `encoding/xml`.
+An experimental XML module for Go. It provides an `encoding/xml`-shaped package for migration, a stricter semantic marshaling API, and a low-level streaming tokenizer.
 
-This is not an official Go package. A proposal to add it to the standard
-library behind a `GOEXPERIMENT` flag ([golang/go#82926](https://github.com/golang/go/issues/82926))
-was closed with a request to see third-party adoption first, so development
-continues here, in the way `encoding/json/v2` began as
-[`go-json-experiment/json`](https://github.com/go-json-experiment/json).
-The API may change until a tagged v1.0.0 release.
+| Import path | Use |
+|---|---|
+| `github.com/go-xml-experiment/xml/v1` | Migrate code written for `encoding/xml`; change the import path. |
+| `github.com/go-xml-experiment/xml` | Use the v2 marshaling API for new code when its stricter semantics fit. |
+| `github.com/go-xml-experiment/xml/xmltext` | Read and write XML tokens without reflection. |
 
-| Import path | Package | Purpose |
-|---|---|---|
-| `github.com/go-xml-experiment/xml` | `xml` | v2 API: `Marshal`, `Unmarshal`, `MarshalWrite`, `UnmarshalRead`, options, caller-supplied marshalers |
-| `github.com/go-xml-experiment/xml/xmltext` | `xmltext` | Streaming `Decoder` and `Encoder` without reflection |
-| `github.com/go-xml-experiment/xml/v1` | `xml` | `encoding/xml` API implemented on `xmltext` |
+The module requires Go 1.25 or later. It is experimental: it has no tagged v1.0 release, and its APIs may change. `/v1` aims to match `encoding/xml`'s API and behavior, but as a standalone module it requires an import-path change and defines distinct Go types. Its compatibility tests cover specific cases, not every possible input or extension.
 
-```
-go get github.com/go-xml-experiment/xml
-```
+On amd64 and arm64, Go 1.28 and later automatically use SIMD to scan XML text and escape output. Build with `-tags=xmlnosimd` to disable this optimization. Earlier Go versions, other architectures, and toolchains with SIMD disabled use the scalar implementation.
 
-Requires Go 1.25 or later.
+## Packages
 
-## Replacing encoding/xml
+### `/v1`: migration from `encoding/xml`
 
-Change the import and nothing else:
+`/v1` provides familiar names such as `Marshal`, `Unmarshal`, `Decoder`, `Encoder`, `Name`, `Attr`, `Token`, `Marshaler`, and `Unmarshaler`. It is implemented on `xmltext` with compatibility behavior, and the repository tests compare tokens, errors, positions, and output with a frozen copy of the standard library implementation.
+
+For standalone use, change the import:
 
 ```go
 import xml "github.com/go-xml-experiment/xml/v1"
 ```
 
-The package keeps the behavior of `encoding/xml`, including its leniency. Its
-types are distinct from those of `encoding/xml`, so code that shares
-`xml.Name`, `xml.Marshaler` or similar types with a dependency still using the
-standard library must change together with that dependency.
+The API shapes are similar, but the types are distinct. For example, `/v1`.Name and `encoding/xml`.Name are different types, and a custom method accepting `*encoding/xml.Decoder` does not implement `/v1`.Unmarshaler, which requires `*v1.Decoder`. Dependencies that expose standard-library XML types may need coordinated migration. Passing token values between the packages also requires conversion.
 
-In the proposal's benchmark (one 16 MiB document, measured in a Go tree build
-of this code), the `Token` loop ran 2.25 to 2.41 times as fast and `Unmarshal`
-2.41 to 2.56 times as fast as `encoding/xml`, with 56% to 78% fewer
-allocations. See the
-[harnesses and raw results](https://github.com/Clickin/go-xml-v2/tree/5d8006963e1a24e7a6909ad857c75b33031a1c3a/benchmark-results).
+Use `/v1` when migrating existing code that depends on the `encoding/xml` API. For new code, prefer the root v2 API when its stricter namespace matching and validation are appropriate. Compatibility tests cover specific cases; they do not establish complete equivalence for every input or extension.
 
-## The v2 API
+### Root package: semantic marshal and unmarshal
+
+The root package provides `Marshal`, `MarshalWrite`, `MarshalEncode`, `Unmarshal`, `UnmarshalRead`, and `UnmarshalDecode`. `Options` can add custom marshalers and unmarshalers or change unknown-name and zero-field handling. Custom value handlers use `MarshalerTo` and `UnmarshalerFrom`, which work with `xmltext.Encoder` and `xmltext.Decoder`.
+
+In the checked-in Apple M4 benchmark on the 16 MiB catalog, root v2 struct unmarshal took 43.26 ms versus 80.66 ms for `/v1`; marshal took 28.11 ms versus 40.18 ms. These results favor the direct v2 API for that workload, but do not predict every application. See the [benchmark details](bench/standalone/README.md).
+
+By default, names match with their namespace included. A tag without a namespace refers to a name in no namespace; it does not match that local name in another namespace. `XMLName` tags can use `qualified` to put otherwise unqualified element names in the element's namespace. Unmarshal can retain namespace declarations in a `,any,attr` attribute slice so marshaling can preserve prefixes. Without retained declarations, marshaling may choose generated prefixes. These rules differ from `encoding/xml`, which matches an unqualified name in any namespace.
+
+### `/xmltext`: token streaming
+
+`xmltext.Decoder` returns tokens backed by decoder-owned memory. A token and its text or attribute views are valid only until the next decoder call; use `Token.Clone` to keep one. `AttrIter` walks attributes without allocating. `SplitText` supports bounded text pieces for large text nodes. This package does not use reflection to map tokens to Go structs.
+
+```go
+package main
+
+import (
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/go-xml-experiment/xml/xmltext"
+)
+
+func main() {
+	d := xmltext.NewDecoder(strings.NewReader(`<greeting>안녕하세요</greeting>`))
+	for {
+		tok, err := d.ReadToken()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			panic(err)
+		}
+		if tok.Kind() == xmltext.Text {
+			fmt.Println(string(tok.Text()))
+		}
+	}
+}
+```
+
+## Example
 
 ```go
 package main
@@ -49,57 +76,61 @@ package main
 import (
 	"fmt"
 
-	"github.com/go-xml-experiment/xml"
+	xml "github.com/go-xml-experiment/xml"
 )
 
-type Assertion struct {
-	XMLName struct{} `xml:"urn:saml Assertion"`
-	NameID  string   `xml:"urn:saml NameID"`
+type Message struct {
+	XMLName struct{} `xml:"message"`
+	Text    string   `xml:",chardata"`
 }
 
 func main() {
-	var a Assertion
-	in := `<Assertion xmlns="urn:saml"><NameID>alice</NameID></Assertion>`
-	if err := xml.Unmarshal([]byte(in), &a); err != nil {
+	var message Message
+	if err := xml.Unmarshal([]byte(`<message>hello</message>`), &message); err != nil {
 		panic(err)
 	}
-	fmt.Println(a.NameID)
+	fmt.Println(message.Text)
 }
 ```
 
-The differences from `encoding/xml` that matter most:
+## Compatibility and XML behavior
 
-- Input must be well-formed and namespace-valid. `encoding/xml` accepts
-  undeclared prefixes, duplicate attributes and misplaced XML declarations.
-- A tag without a namespace names an element in no namespace. It does not
-  match the same local name in another namespace, which is what lets
-  `encoding/xml` fill a field from another vocabulary (GO-2026-6909). The
-  `qualified` flag on `XMLName` puts a struct's unqualified names in its
-  namespace, like JAXB's `elementFormDefault = QUALIFIED`.
-- A `[]Attr` field tagged `,any,attr` also receives namespace declarations, so
-  `Marshal` writes the original prefixes. Without one, `Marshal` generates them.
-- Round trips keep a document's meaning, not its bytes.
+The root package and default `xmltext` profile validate XML structure and namespace use more strictly than `encoding/xml`. They reject inputs such as undeclared prefixes, duplicate expanded attribute names, and malformed XML declarations. Use `/v1` when existing code relies on `encoding/xml`-style leniency, and check the compatibility tests for the specific behavior you need.
 
-## Not supported
+The default profile recognizes the five predefined XML entities. Applications can supply additional named entities with `xmltext.WithEntities`; entity declarations in an internal DTD subset are not processed. UTF-8 is the default input encoding. Other declared encodings can be converted with an application-supplied `WithCharsetReader`; UTF-16 input is not supported. The parser does not implement XML validation against a DTD.
 
-- Internal DTD subset entities. Declarations are not expanded.
-- UTF-16 input.
+XML names and namespace rules follow XML 1.0 and Namespaces in XML as implemented by this module. Marshal output preserves document meaning, not necessarily input bytes, prefixes, attribute order, or empty-element spelling. Namespace prefixes can change unless declarations are retained.
 
-## SIMD
+## Performance
 
-On arm64 with Go 1.27 or later, `GOEXPERIMENT=simd` enables NEON text scanning.
-Without it, the module uses portable code.
+The benchmark suite added for this standalone module reports results from this repository, not from the earlier modified Go source tree. On the tested Apple M4 / macOS arm64 environment, `/v1` and the root package were faster than the standard library on the 16 MiB struct workload. Tokenizer results vary by workload; `/v1` took 15% less time on the tag-heavy 1 MiB fixture. The full sample set, `benchstat` output, and reproduction steps are in [`bench/standalone`](bench/standalone/README.md).
 
-## Testing
+These measurements cover one machine and one Go toolchain. They are not a cross-platform claim. The benchmark directory documents the 16 MiB fixture and all smaller workloads.
 
-`internal/legacyxml` is a frozen copy of `encoding/xml`. The `v1` tests compare
-tokens, offsets, errors and output against it. `tools/ecosystem.py` runs the
-test suites of public modules against `v1`, and `bench/` holds the benchmark
-harnesses, including Java and Rust parsers for comparison.
+The [SIMD and scalar comparison](bench/simd-go1.28rc1-darwin-arm64.md) includes byte-slice reading, buffered reading and writing. Earlier Go 1.28rc1 measurements cover the [initial SIMD reader](bench/reader-go1.28rc1-darwin-arm64.md), [text and attribute scanning](bench/reader-go1.28rc1-darwin-arm64-optimized.md), and [numeric character references and writers](bench/entity-writer-go1.28rc1-darwin-arm64.md). The reports describe successive development builds. Each links to its raw samples.
 
-## Origin and license
+## Development
 
-This code was developed in a Go tree fork and imported from
-[Clickin/go-xml-v2](https://github.com/Clickin/go-xml-v2/tree/xml-v2-poc) at
-`c759c45a38`. It derives from `encoding/xml` and is distributed under the same
-BSD-style license. See [LICENSE](LICENSE).
+Run the test suite with:
+
+```sh
+go test ./...
+```
+
+Run the standalone benchmarks with:
+
+```sh
+bench/standalone/run.sh
+```
+
+To compare SIMD with the scalar implementation on amd64 or arm64, run the [portable benchmark suite](bench/wsl/README.md). It checks both builds against the same six documents, including a generated 16 MiB catalog.
+
+```sh
+sh bench/wsl/run.sh 1
+```
+
+## Project status
+
+This is an experimental third-party module with no stable compatibility guarantee yet. The associated standard-library proposal, [golang/go#82926](https://github.com/golang/go/issues/82926), is closed; that proposal does not represent Go team endorsement of this module.
+
+The implementation originated in the [Clickin/go-xml-v2 Go tree experiment](https://github.com/Clickin/go-xml-v2/tree/xml-v2-poc) and was adapted as a standalone module. See [LICENSE](LICENSE) for licensing terms.

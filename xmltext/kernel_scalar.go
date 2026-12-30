@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-//go:build !(goexperiment.simd && arm64 && go1.27)
+//go:build !(go1.28 && goexperiment.simdstable && (amd64 || arm64) && !xmlnosimd)
 
 package xmltext
 
@@ -53,4 +53,9 @@ func escWordPlain(w uint64) bool {
 	return (x-ones)&^x&0x8080808080808080 == 0
 }
 
+const plainRun = 8 // consecutive ASCII words before switching to the long scan
 const simdKernels = false
+
+func plain3Prefix(b []byte) int { return 3 }
+
+func scanPrefix(b []byte, stop byte) int { return 0 }

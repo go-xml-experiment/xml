@@ -23,6 +23,13 @@ var unquotedAttr = func() (t [256]bool) {
 	return
 }()
 
+var plainAttrByte = func() (t [256]bool) {
+	for c := 0x20; c < 0x80; c++ {
+		t[c] = c != '<' && c != '&'
+	}
+	return
+}()
+
 var tagStop = func() (t [256]bool) {
 	t['>'], t['"'], t['\''] = true, true, true
 	return
@@ -174,7 +181,7 @@ func (d *Decoder) parseStartTag(bd boundary) error {
 				// anything else ('<', '&', control, non-ASCII) takes the general path.
 				e := vs
 				for e < limit {
-					if c := tag[e]; c == q || c < 0x20 || c == '<' || c == '&' || c >= 0x80 {
+					if c := tag[e]; c == q || !plainAttrByte[c] {
 						break
 					}
 					e++
@@ -314,7 +321,7 @@ func (d *Decoder) readStartTag(pos int) (bool, error) {
 		vs := i + 1
 		ve := vs
 		for ve < len(b) {
-			if c := b[ve]; c == q || c < 0x20 || c == '<' || c == '&' || c >= 0x80 {
+			if c := b[ve]; c == q || !plainAttrByte[c] {
 				break
 			}
 			ve++
@@ -777,68 +784,6 @@ func clip(b []byte) []byte {
 func (d *Decoder) appendRef(dst, ref []byte, at int) ([]byte, bool) {
 	if len(ref) == 0 {
 		return dst, false
-	}
-	if ref[0] == '#' {
-		var n uint32
-		digits := ref[1:]
-		base := uint32(10)
-		if len(digits) > 0 && digits[0] == 'x' {
-			base, digits = 16, digits[1:]
-		}
-		if len(digits) == 0 {
-			return dst, false
-		}
-		if !d.perm {
-			// leading zeros do not count toward the limit that keeps n from overflowing
-			z := 0
-			for z < len(digits) && digits[z] == '0' {
-				z++
-			}
-			if digits = digits[z:]; len(digits) > 8 {
-				return dst, false
-			}
-			if len(digits) == 0 { // U+0000
-				return dst, false
-			}
-		}
-		over := false
-		for _, c := range digits {
-			var v uint32
-			switch {
-			case c >= '0' && c <= '9':
-				v = uint32(c - '0')
-			case base == 16 && c >= 'a' && c <= 'f':
-				v = uint32(c-'a') + 10
-			case base == 16 && c >= 'A' && c <= 'F':
-				v = uint32(c-'A') + 10
-			default:
-				return dst, false
-			}
-			if n > (1<<32-1-v)/base {
-				over = true
-			}
-			n = n*base + v
-		}
-		if d.perm {
-			// encoding/xml: a number above U+10FFFF is not a reference; a
-			// surrogate becomes U+FFFD; anything else must be an XML Char.
-			if over || n > 0x10FFFF {
-				return dst, false
-			}
-			if n >= 0xD800 && n <= 0xDFFF {
-				n = 0xFFFD
-			}
-			if !validXMLRune(rune(n)) {
-				d.illegalRef = true
-				d.illegalRune = rune(n)
-				return dst, false
-			}
-			return utf8Append(dst, rune(n)), true
-		}
-		if !validXMLRune(rune(n)) {
-			return dst, false
-		}
-		return utf8Append(dst, rune(n)), true
 	}
 	if c, ok := predefinedRef(ref); ok {
 		return append(dst, c), true

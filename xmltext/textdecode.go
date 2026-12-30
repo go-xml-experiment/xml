@@ -157,7 +157,11 @@ func (d *Decoder) decodeFused(dst, body []byte, from, at int, kind decodeKind) (
 				i++
 				continue
 			}
-			dst = append(dst, body[run:i]...)
+			if i-run == 1 {
+				dst = append(dst, body[run])
+			} else {
+				dst = append(dst, body[run:i]...)
+			}
 			if i+4 <= len(body) {
 				// predefined entities without the ';' search
 				var c byte
@@ -188,33 +192,12 @@ func (d *Decoder) decodeFused(dst, body []byte, from, at int, kind decodeKind) (
 				}
 			}
 			j := i + 1
-			if d.perm {
-				if j < len(body) && body[j] == '#' {
-					j++
-					hex := j < len(body) && body[j] == 'x'
-					if hex {
-						j++
-					}
-					for j < len(body) && (body[j] >= '0' && body[j] <= '9' || hex && (body[j] >= 'a' && body[j] <= 'f' || body[j] >= 'A' && body[j] <= 'F')) {
-						j++
-					}
-				} else {
-					for j < len(body) && nameClass[body[j]] != 0 {
-						j++
-					}
-				}
-				if j == len(body) && d.eof && at+len(body) == len(d.buf) {
-					return dst, d.syntaxErr(at+j, "unexpected EOF")
-				}
-			} else if j < len(body) && body[j] == '#' {
-				// any number of digits (leading zeros); the scan ends at the first
-				// other byte, so a run of references stays linear
-				j++
-				hex := j < len(body) && body[j] == 'x'
-				if hex {
-					j++
-				}
-				for j < len(body) && (body[j] >= '0' && body[j] <= '9' || hex && (body[j] >= 'a' && body[j] <= 'f' || body[j] >= 'A' && body[j] <= 'F')) {
+			numeric := j < len(body) && body[j] == '#'
+			var r rune
+			if numeric {
+				j, r = scanCharRef(body, j+1)
+			} else if d.perm {
+				for j < len(body) && nameClass[body[j]] != 0 {
 					j++
 				}
 			} else {
@@ -226,27 +209,29 @@ func (d *Decoder) decodeFused(dst, body []byte, from, at int, kind decodeKind) (
 					j = len(body)
 				}
 			}
+			if d.perm && j == len(body) && d.eof && at+j == len(d.buf) {
+				return dst, d.syntaxErr(at+j, "unexpected EOF")
+			}
 			if d.legacy != nil && len(d.legacy.changes) != 0 {
 				d.legacyAt(at + j)
 			}
 			ok := j < len(body) && body[j] == ';'
-			if ok {
+			if ok && numeric {
+				if d.perm && r >= 0xD800 && r <= 0xDFFF {
+					r = utf8.RuneError
+				}
+				if validXMLRune(r) {
+					dst = utf8Append(dst, r)
+				} else if d.perm && r >= 0 {
+					// encoding/xml reports forbidden characters at the end of the run.
+					d.deferChar(d.syntaxErr(d.charErrAt(at, i, len(body), bracket, amps), "illegal character code "+hexRune(r)))
+				} else {
+					ok = false
+				}
+			} else if ok {
 				dst, ok = d.appendRef(dst, body[i+1:j], at+j)
 			}
 			if !ok {
-				if d.illegalRef {
-					d.illegalRef = false
-					if d.perm {
-						// encoding/xml substitutes the character and rejects it with the rest of the run
-						e := d.syntaxErr(d.charErrAt(at, i, len(body), bracket, amps), "illegal character code "+hexRune(d.illegalRune))
-						d.deferChar(e)
-						i = j + 1
-						run = i
-						i, cool = skipPlain(body, i, cool)
-						continue
-					}
-					return dst, d.syntaxErr(at+i, "illegal character code in reference "+string(clip(body[i:j+1])))
-				}
 				if !d.unknownOK {
 					if d.perm {
 						return dst, d.syntaxErr(at+i+v1EntityEnd(body[i:]), "invalid character entity "+v1EntityText(body[i:]))
@@ -307,6 +292,38 @@ func (d *Decoder) decodeFused(dst, body []byte, from, at int, kind decodeKind) (
 		return dst, e
 	}
 	return append(dst, body[run:]...), nil
+}
+
+// scanCharRef scans after "&#" and returns the first non-digit and the
+// value, or -1 for missing digits or a value above the Unicode limit.
+func scanCharRef(b []byte, i int) (int, rune) {
+	base := rune(10)
+	if i < len(b) && b[i] == 'x' {
+		base = 16
+		i++
+	}
+	start := i
+	var r rune
+	for ; i < len(b); i++ {
+		c := b[i]
+		var digit rune
+		switch {
+		case '0' <= c && c <= '9':
+			digit = rune(c - '0')
+		case base == 16 && 'a' <= c|0x20 && c|0x20 <= 'f':
+			digit = rune(c|0x20) - 'a' + 10
+		default:
+			if i == start || r > utf8.MaxRune {
+				return i, -1
+			}
+			return i, r
+		}
+		// Keep scanning to the delimiter without overflowing.
+		if r <= utf8.MaxRune {
+			r = r*base + digit
+		}
+	}
+	return i, -1
 }
 
 // skipPlain returns the end of the plain ASCII words of b from i on (see

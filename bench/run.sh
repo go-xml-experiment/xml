@@ -8,7 +8,7 @@ set -e
 cd "$(dirname "$0")"
 RUNS=${1:-10}; WARM=${2:-3}
 M2=$HOME/.m2/repository
-CP=$M2/com/fasterxml/woodstox/woodstox-core/6.7.0/woodstox-core-6.7.0.jar:$M2/org/codehaus/woodstox/stax2-api/4.2.2/stax2-api-4.2.2.jar
+CP=${XML_BENCH_CP:-$M2/com/fasterxml/woodstox/woodstox-core/6.7.0/woodstox-core-6.7.0.jar:$M2/org/codehaus/woodstox/stax2-api/4.2.2/stax2-api-4.2.2.jar}
 OUT=${TMPDIR:-/tmp}/xmlbench; mkdir -p "$OUT/classes"
 javac -cp "$CP" -d "$OUT/classes" java/ReaderBench.java
 (cd .. && go build -o "$OUT/gobench" ./bench/gobench)
@@ -35,7 +35,7 @@ if sys.argv[3]:
     if any((x["events"],x["checksum"]) != (expected["events"],expected["checksum"]) for x in d["samples"]):
         raise SystemExit("cross-engine checksum/event mismatch: "+sys.argv[1]+" "+sys.argv[2])
     d["input"]=str(pathlib.Path(sys.argv[4]).resolve())
-    with open(sys.argv[4],"rb") as f: d["sha256"]=hashlib.file_digest(f,"sha256").hexdigest()
+    with open(sys.argv[4],"rb") as f: d["sha256"]=hashlib.sha256(f.read()).hexdigest()
     (root/(sys.argv[1]+"."+sys.argv[2]+".json")).write_text(json.dumps(d)+"\n")
 print("%-26s %-18s median %8.3f ms  min %8.3f ms  events %d checksum %d" % (sys.argv[1], sys.argv[2], statistics.median(s)*1e3, s[0]*1e3, d["samples"][0]["events"], d["samples"][0]["checksum"]))' "$(basename "$f")" "$2" "${XML_BENCH_OUT:-}" "$f"
   done

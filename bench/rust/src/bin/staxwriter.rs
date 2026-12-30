@@ -58,7 +58,7 @@ fn main() {
     }
     let (warm, runs): (usize, usize) = (a[3].parse().unwrap(), a[4].parse().unwrap());
     let mut sink: Vec<u8> = Vec::with_capacity(12 << 20);
-    let mut once = |sink: &mut Vec<u8>| {
+    let once = |sink: &mut Vec<u8>| {
         let mut v = std::mem::take(sink);
         v.clear();
         *sink = generate(Writer::new(v), records);

@@ -212,6 +212,19 @@ func TestScanTextRunMatchesReference(t *testing.T) {
 	}
 }
 
+func TestScanTextVectorBoundaries(t *testing.T) {
+	for _, unit := range []string{"가힣漢A", "abc"} {
+		b := []byte(strings.Repeat(unit, 96) + "<")
+		for i := 48; i < 192; i++ {
+			for _, special := range []string{"<", "]]>", "&", "\r", "\x00", "\xed\xa0\x80", "\xef\xbf\xbf", "\xe0\x80\x80", "\x80", "😀"} {
+				input := bytes.Clone(b)
+				copy(input[i:], special)
+				checkScanAgainstRef(t, input, []int{i, i + 1, i + 2})
+			}
+		}
+	}
+}
+
 func TestScanTextRunEveryCut(t *testing.T) {
 	for _, s := range []string{
 		"hello &amp; world<", "abc]]><", "abc]]<", "가나다라마바사<", "😀𝄞<", "a\r\nb<",
