@@ -314,6 +314,9 @@ func makeArrayArshaler(t reflect.Type) *arshaler {
 
 // A nil pointer is omitted; unmarshaling allocates.
 func makePointerArshaler(t reflect.Type) *arshaler {
+	if indirectType(t) == nil {
+		return makeUnsupportedArshaler(t)
+	}
 	et := t.Elem()
 	var (
 		once    sync.Once

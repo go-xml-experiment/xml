@@ -10,7 +10,7 @@ From the repository root, run:
 bench/standalone/run.sh
 ```
 
-The script first runs `TestStandaloneEquivalence`, then runs `go test ./bench/standalone -run '^$' -bench 'Benchmark(Token|Unmarshal|Marshal)$' -benchmem -benchtime=150ms -count=10`. Setup, file reads, and fixture generation happen before each benchmark timer starts. Correctness comparisons run before the timer starts or after it stops; the unmarshal benchmarks compare the last decoded value with the expected value after the timed loop. Inputs are held in memory during timing; results are warm-cache measurements, not file I/O measurements. The command writes raw Go benchmark output to the path given as its first argument, or `bench/standalone/results.txt` by default.
+The script honors `GOTOOLCHAIN` (default `local`) and records the Go version in the result file. It runs `TestStandaloneEquivalence`, then runs `go test ./bench/standalone -run '^$' -bench 'Benchmark(Token|Unmarshal|Marshal)$' -benchmem -benchtime=150ms -count=10`. Setup, file reads, and fixture generation happen before each benchmark timer starts. Correctness comparisons run before the timer starts or after it stops; the unmarshal benchmarks compare the last decoded value with the expected value after the timed loop. Inputs are held in memory during timing; results are warm-cache measurements, not file I/O measurements. The command writes raw Go benchmark output to the path given as its first argument, or `bench/standalone/results.txt` by default.
 
 Use `benchstat` to compare the implementation columns in a raw result file:
 

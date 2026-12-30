@@ -61,14 +61,12 @@ func makeMethodArshaler(fncs *arshaler, t reflect.Type) *arshaler {
 	}
 
 	if needAddr, ok := implements(t, textAppenderType); ok {
-		fncs.nonDefault = true
 		fncs.appendText = func(_ *marshalState, b []byte, va addressableValue) ([]byte, error) {
 			m, _ := reflect.TypeAssert[encoding.TextAppender](recv(va, needAddr))
 			return m.AppendText(b)
 		}
 		textContent(fncs, t)
 	} else if needAddr, ok := implements(t, textMarshalerType); ok {
-		fncs.nonDefault = true
 		fncs.appendText = func(_ *marshalState, b []byte, va addressableValue) ([]byte, error) {
 			m, _ := reflect.TypeAssert[encoding.TextMarshaler](recv(va, needAddr))
 			s, err := m.MarshalText()
@@ -77,7 +75,6 @@ func makeMethodArshaler(fncs *arshaler, t reflect.Type) *arshaler {
 		textContent(fncs, t)
 	}
 	if needAddr, ok := implements(t, textUnmarshalerType); ok {
-		fncs.nonDefault = true
 		fncs.parseText = func(_ *unmarshalState, b []byte, va addressableValue) error {
 			m, _ := reflect.TypeAssert[encoding.TextUnmarshaler](recv(va, needAddr))
 			return m.UnmarshalText(b)
@@ -98,9 +95,9 @@ func makeMethodArshaler(fncs *arshaler, t reflect.Type) *arshaler {
 	}
 
 	if needAddr, ok := implements(t, marshalerToType); ok {
-		fncs.nonDefault = true
 		fncs.content = func(ms *marshalState, va addressableValue) error {
 			m, _ := reflect.TypeAssert[MarshalerTo](recv(va, needAddr))
+			defer export.GuardEncoder(ms.enc)()
 			depth := ms.enc.StackDepth()
 			if err := m.MarshalXMLTo(ms.enc); err != nil {
 				return newMarshalError(ms, xmltext.Name{}, t, err)
@@ -113,12 +110,12 @@ func makeMethodArshaler(fncs *arshaler, t reflect.Type) *arshaler {
 		wrapElement(fncs, t)
 	}
 	if needAddr, ok := implements(t, unmarshalerFromType); ok {
-		fncs.nonDefault = true
 		fncs.unmarshal = func(us *unmarshalState, va addressableValue) error {
 			m, _ := reflect.TypeAssert[UnmarshalerFrom](recv(va, needAddr))
 			if us.dec == nil {
 				return newUnmarshalError(us, xmltext.Name{}, t, errNoDecoder)
 			}
+			defer export.GuardDecoder(us.dec)()
 			depth := us.src.Depth()
 			if err := m.UnmarshalXMLFrom(us.dec, us.tsrc.tok); err != nil {
 				return newUnmarshalError(us, xmltext.Name{}, t, err)

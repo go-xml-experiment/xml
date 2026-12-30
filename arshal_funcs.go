@@ -177,7 +177,7 @@ func (f *typedUnmarshaler) unmarshal(us *unmarshalState, va addressableValue, a 
 	depth, off := src.Depth(), src.Offset()
 	err := f.content(us, va)
 	if err == SkipFunc {
-		if src.Offset() != off {
+		if src.Depth() != depth || src.Offset() != off {
 			return newUnmarshalError(us, xmltext.Name{}, t, errSkipMisplace)
 		}
 		return a.unmarshal(us, va)
@@ -253,6 +253,7 @@ func MarshalToFunc[T any](fn func(*xmltext.Encoder, T) error) *Marshalers {
 	return &Marshalers{fncs: []*typedMarshaler{{
 		typ: typ,
 		content: func(ms *marshalState, va addressableValue) error {
+			defer export.GuardEncoder(ms.enc)()
 			return fn(ms.enc, castTo[T](va, typ))
 		},
 	}}}
@@ -284,6 +285,7 @@ func UnmarshalFromFunc[T any](fn func(*xmltext.Decoder, xmltext.Token, T) error)
 			if us.dec == nil {
 				return errNoDecoder
 			}
+			defer export.GuardDecoder(us.dec)()
 			return fn(us.dec, us.tsrc.tok, castTo[T](va, typ))
 		},
 	}}}

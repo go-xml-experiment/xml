@@ -156,3 +156,23 @@ func TestStrictNameFromItemType(t *testing.T) {
 
 // reflectNew returns a pointer to a new zero value of the type v points to.
 func reflectNew(v any) any { return reflect.New(reflect.TypeOf(v).Elem()).Interface() }
+
+func TestConflictingFieldNamespace(t *testing.T) {
+	type item struct {
+		XMLName struct{} `xml:"urn:a item"`
+	}
+	type single struct {
+		Item *item `xml:"urn:b item"`
+	}
+	type list struct {
+		Items []item `xml:"urn:b item"`
+	}
+	for _, v := range []any{&single{}, &list{}} {
+		if _, err := Marshal(v); err == nil || !strings.Contains(err.Error(), "conflicts") {
+			t.Errorf("Marshal(%T): %v", v, err)
+		}
+		if err := Unmarshal([]byte(`<r><item xmlns="urn:b"/></r>`), v); err == nil || !strings.Contains(err.Error(), "conflicts") {
+			t.Errorf("Unmarshal(%T): %v", v, err)
+		}
+	}
+}

@@ -56,8 +56,8 @@
 // a parent>child chain are in no namespace. An XMLName tag with a name
 // requires the element to have that name and namespace, and a field whose
 // tag has no namespace takes the name of its type's XMLName tag, namespace
-// included. (encoding/xml
-// matches a name without a namespace in any namespace.)
+// included. If both tags specify a namespace, they must agree.
+// (encoding/xml matches a name without a namespace in any namespace.)
 //
 // The flag qualified on an XMLName tag, as in `xml:"urn:n root,qualified"`,
 // puts the element names without a namespace of that struct in the

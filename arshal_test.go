@@ -678,3 +678,113 @@ func TestMarshalResultOwnership(t *testing.T) {
 		}
 	}
 }
+
+func TestRecursivePointerType(t *testing.T) {
+	type ptr *ptr
+	type node struct{ Next ptr }
+	type raw struct {
+		Data ptr `xml:",innerxml"`
+	}
+	var p ptr
+	for _, v := range []any{&node{}, &raw{}, &p} {
+		if _, err := Marshal(v); err == nil {
+			t.Errorf("Marshal accepted %T", v)
+		}
+		if err := Unmarshal([]byte("<r/>"), v); err == nil {
+			t.Errorf("Unmarshal accepted %T", v)
+		}
+	}
+}
+
+func TestStreamingLimits(t *testing.T) {
+	type root struct{ Value int }
+	frag := xmltext.AllowFragments(true)
+	one, two := xmltext.MaxDepth(1), xmltext.MaxDepth(2)
+	e := xmltext.NewEncoder(io.Discard, frag, one)
+	if err := MarshalEncode(e, root{}, two); err != nil {
+		t.Fatal(err)
+	}
+	if err := MarshalEncode(e, root{}); err == nil {
+		t.Error("encoder depth limit not restored")
+	}
+	if err := MarshalEncode(xmltext.NewEncoder(io.Discard), root{}, one); err == nil {
+		t.Error("encoder ignored depth limit")
+	}
+	for _, tc := range []struct {
+		doc             string
+		strict, relaxed Options
+	}{
+		{"<root><Value>1</Value></root>", one, two},
+		{`<root a="1" b="2"/>`, xmltext.MaxAttributes(1), xmltext.MaxAttributes(0)},
+	} {
+		d := xmltext.NewDecoder(strings.NewReader(tc.doc+tc.doc), frag, tc.strict)
+		if err := UnmarshalDecode(d, new(root), tc.relaxed); err != nil {
+			t.Fatal(err)
+		}
+		if err := UnmarshalDecode(d, new(root)); err == nil {
+			t.Errorf("decoder limit not restored for %s", tc.doc)
+		}
+		d = xmltext.NewDecoderBytes([]byte(tc.doc))
+		if err := UnmarshalDecode(d, new(root), tc.strict); err == nil {
+			t.Errorf("decoder ignored limit for %s", tc.doc)
+		}
+	}
+}
+
+func TestSkipAfterEndToken(t *testing.T) {
+	u := UnmarshalFromFunc(func(d *xmltext.Decoder, _ xmltext.Token, _ *string) error {
+		if _, err := d.ReadToken(); err != nil {
+			return err
+		}
+		return SkipFunc
+	})
+	for _, doc := range []string{"<r/>", "<r></r>"} {
+		if err := Unmarshal([]byte(doc), new(string), WithUnmarshalers(u)); !errors.Is(err, errSkipMisplace) {
+			t.Errorf("%s: %v", doc, err)
+		}
+	}
+}
+
+type crossesBoundary struct{}
+
+func (crossesBoundary) MarshalXMLTo(e *xmltext.Encoder) error {
+	if err := e.EndElement(); err != nil {
+		return err
+	}
+	return e.BeginElement(Name{Local: "A"})
+}
+
+func (crossesBoundary) UnmarshalXMLFrom(d *xmltext.Decoder, _ xmltext.Token) error {
+	if _, err := d.ReadToken(); err != nil {
+		return err
+	}
+	// Attempt to consume both tokens of a self-closing sibling.
+	if _, err := d.ReadToken(); err != nil {
+		return err
+	}
+	_, err := d.ReadToken()
+	return err
+}
+
+func TestCallbackElementBoundary(t *testing.T) {
+	type root struct {
+		A crossesBoundary
+		B string
+	}
+	m := MarshalToFunc(func(e *xmltext.Encoder, v crossesBoundary) error { return v.MarshalXMLTo(e) })
+	u := UnmarshalFromFunc(func(d *xmltext.Decoder, _ xmltext.Token, _ *crossesBoundary) error {
+		if _, err := d.ReadToken(); err != nil {
+			return err
+		}
+		return d.SkipElement()
+	})
+	for _, opts := range [][]Options{nil, {WithMarshalers(m), WithUnmarshalers(u)}} {
+		if b, err := Marshal(root{}, opts...); err == nil {
+			t.Errorf("closed enclosing element: %s", b)
+		}
+		d := xmltext.NewDecoderBytes([]byte("<root><A/><B/></root>"))
+		if err := UnmarshalDecode(d, new(root), opts...); err == nil || d.InputOffset() != int64(len("<root><A/>")) {
+			t.Errorf("read sibling: offset %d, err %v", d.InputOffset(), err)
+		}
+	}
+}

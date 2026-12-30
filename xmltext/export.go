@@ -87,3 +87,36 @@ func (export) SetRecoverInvalidCharacters(d *Decoder, v bool) bool {
 	d.opts.RecoverInvalidCharacters = v
 	return old
 }
+
+// Scope streaming limits to the current MarshalEncode or UnmarshalDecode call.
+func (export) SetEncoderMaxDepth(e *Encoder, n int) int {
+	old := e.maxDepth
+	e.maxDepth = n
+	return old
+}
+
+func (export) SetDecoderMaxDepth(d *Decoder, n int) int {
+	old := d.opts.MaxDepth
+	d.opts.MaxDepth = n
+	return old
+}
+
+func (export) SetMaxAttributes(d *Decoder, n int) int {
+	old := d.maxAttrs
+	d.maxAttrs = attributeLimit(n)
+	return old
+}
+
+// GuardEncoder and GuardDecoder confine a callback to its own element.
+// A final depth check alone cannot detect a callback moving to a sibling.
+func (export) GuardEncoder(e *Encoder) func() {
+	old := e.guardAt
+	e.guardAt = len(e.stack)
+	return func() { e.guardAt = old }
+}
+
+func (export) GuardDecoder(d *Decoder) func() {
+	old := d.guardAt
+	d.guardAt = len(d.stack)
+	return func() { d.guardAt = old }
+}

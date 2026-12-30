@@ -46,6 +46,7 @@ type Encoder struct {
 	buf      []byte
 	limit    int
 	maxDepth int
+	guardAt  int // element the current marshaler must leave open
 	flushed  int64
 	err      error
 	closed   bool
@@ -1042,6 +1043,9 @@ func (e *Encoder) EndElement() error {
 	if len(e.stack) == 0 {
 		return e.failf("EndElement without an open element")
 	}
+	if len(e.stack) == e.guardAt {
+		return e.failf("marshaler cannot close its enclosing element")
+	}
 	if e.inStart {
 		if err := e.finishStart(!e.legacy); err != nil {
 			return err
@@ -1305,6 +1309,9 @@ func (e *Encoder) text(b []byte, mode int) error {
 	if f := e.top(); f != nil {
 		f.flags |= fText
 	}
+	if len(b) == 0 {
+		return e.maybeFlush() // Keep trailing brackets across empty writes.
+	}
 	carry := 0
 	if e.rbEnd == e.OutputOffset() {
 		carry = e.rb
@@ -1319,7 +1326,7 @@ func (e *Encoder) text(b []byte, mode int) error {
 		}
 	}
 	e.rb, e.rbEnd = 0, e.OutputOffset()
-	if n := len(b); n > 0 && b[n-1] == ']' {
+	if n := len(b); b[n-1] == ']' {
 		e.rb = 1
 		if n > 1 && b[n-2] == ']' || carry == 1 && n == 1 {
 			e.rb = 2

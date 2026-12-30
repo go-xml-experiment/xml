@@ -287,11 +287,11 @@ func parseField(t reflect.Type, f *reflect.StructField, legacy bool) (*field, er
 			return nil, fmt.Errorf("xml: invalid tag in field %s of type %s: %q", f.Name, t, f.Tag.Get("xml"))
 		}
 	}
+	typ := indirectType(f.Type)
+	if typ == nil {
+		return nil, fmt.Errorf("xml: recursive pointer type %s in %s.%s", f.Type, t, f.Name)
+	}
 	if !legacy && fi.flags&fInnerXML != 0 {
-		typ := f.Type
-		for typ.Kind() == reflect.Pointer {
-			typ = typ.Elem()
-		}
 		if typ.Kind() != reflect.String && !(typ.Kind() == reflect.Slice && typ.Elem().Kind() == reflect.Uint8) {
 			return nil, fmt.Errorf("xml: innerxml field %s.%s must hold a string or byte slice", t, f.Name)
 		}
@@ -304,9 +304,9 @@ func parseField(t reflect.Type, f *reflect.StructField, legacy bool) (*field, er
 		return fi, nil
 	}
 	if tag == "" {
-		xn := typeXMLName(f.Type)
+		xn := typeXMLName(typ)
 		if xn == nil && !legacy && fi.flags&fMode == fElement {
-			xn = typeXMLName(itemType(f.Type))
+			xn = typeXMLName(itemType(typ))
 		}
 		if xn != nil && (fi.flags&fElement != 0 || legacy) {
 			fi.name = xn.name
@@ -330,9 +330,9 @@ func parseField(t reflect.Type, f *reflect.StructField, legacy bool) (*field, er
 		fi.parents = parents[:len(parents)-1]
 	}
 	if fi.flags&fElement != 0 {
-		xn := typeXMLName(f.Type)
+		xn := typeXMLName(typ)
 		if xn == nil && !legacy {
-			xn = typeXMLName(itemType(f.Type))
+			xn = typeXMLName(itemType(typ))
 		}
 		if xn != nil {
 			if xn.name.Local != fi.name.Local {
@@ -340,6 +340,10 @@ func parseField(t reflect.Type, f *reflect.StructField, legacy bool) (*field, er
 					fi.name.Local, t, f.Name, xn.name.Local, f.Type)
 			}
 			if !legacy {
+				if fi.name.Space != "" && xn.name.Space != "" && fi.name.Space != xn.name.Space {
+					return nil, fmt.Errorf("xml: namespace %q in tag of %s.%s conflicts with namespace %q in %s.XMLName",
+						fi.name.Space, t, f.Name, xn.name.Space, f.Type)
+				}
 				// Marshal writes the element with the name of the type's
 				// XMLName tag, namespace included, so that is the name to
 				// match.
@@ -375,28 +379,33 @@ func (sf *structFields) checkQualified(space string) error {
 	return nil
 }
 
-// itemType returns the item type of a slice or array type t, after
-// pointers, other than a byte slice; or nil.
-func itemType(t reflect.Type) reflect.Type {
+// indirectType returns nil for pointer cycles such as type P *P.
+// Every such cycle must pass through a named pointer.
+func indirectType(t reflect.Type) reflect.Type {
+	var seen []reflect.Type
 	for t.Kind() == reflect.Pointer {
+		if t.Name() != "" {
+			if slices.Contains(seen, t) {
+				return nil
+			}
+			seen = append(seen, t)
+		}
 		t = t.Elem()
 	}
+	return t
+}
+
+// itemType returns the indirect item type of a non-byte slice or array.
+func itemType(t reflect.Type) reflect.Type {
 	if (t.Kind() == reflect.Slice || t.Kind() == reflect.Array) && t.Elem().Kind() != reflect.Uint8 {
-		return t.Elem()
+		return indirectType(t.Elem())
 	}
 	return nil
 }
 
-// typeXMLName returns the XMLName field of t, after pointers, if it names
-// an element.
+// typeXMLName returns the XMLName field of t if it names an element.
 func typeXMLName(t reflect.Type) *field {
-	if t == nil {
-		return nil
-	}
-	for t.Kind() == reflect.Pointer {
-		t = t.Elem()
-	}
-	if t.Kind() != reflect.Struct {
+	if t == nil || t.Kind() != reflect.Struct {
 		return nil
 	}
 	f, ok := t.FieldByName(xmlNameField)

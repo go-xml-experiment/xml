@@ -480,3 +480,20 @@ func TestEncoderMaxDepth(t *testing.T) {
 		}
 	}
 }
+
+func TestEmptyTextKeepsTrailingBrackets(t *testing.T) {
+	got := encode(t, nil, func(e *Encoder) error {
+		e.BeginElement(Name{Local: "r"})
+		e.Text("]]")
+		e.Text("")
+		e.Text(">")
+		e.Text("]")
+		e.Flush()
+		e.TextBytes(nil)
+		e.Text("]>")
+		return e.EndElement()
+	})
+	if got != "<r>]]&gt;]]&gt;</r>" {
+		t.Fatalf("got %s", got)
+	}
+}

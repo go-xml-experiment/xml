@@ -183,7 +183,8 @@ func MarshalWrite(out io.Writer, in any, opts ...Options) (err error) {
 // MarshalEncode writes the XML encoding of in to out as one element. Within
 // a [MarshalerTo] method or [MarshalToFunc] function, it writes a child of
 // the element being marshaled, with the options of the enclosing call
-// followed by opts.
+// followed by opts. A MaxDepth override counts all open elements and
+// applies only for this call.
 func MarshalEncode(out *xmltext.Encoder, in any, opts ...Options) (err error) {
 	slot := export.EncoderState(out)
 	prev, _ := (*slot).(*marshalState)
@@ -195,12 +196,17 @@ func MarshalEncode(out *xmltext.Encoder, in any, opts ...Options) (err error) {
 	}
 	ms := new(marshalState)
 	o := xmlopts.Join(opts...)
+	if o.Set&xmlopts.HasMaxDepth != 0 {
+		old := export.SetEncoderMaxDepth(out, o.MaxDepth)
+		defer export.SetEncoderMaxDepth(out, old)
+	}
 	if o.Set&xmlopts.HasReplaceInvalidCharacters != 0 {
 		old := export.SetReplaceInvalidCharacters(out, o.ReplaceInvalidCharacters)
 		defer export.SetReplaceInvalidCharacters(out, old)
 	}
 	if prev != nil {
 		o = xmlopts.Join(xmlopts.NewOption(prev.opts), xmlopts.NewOption(o))
+		ms.qual, ms.elemSpace = prev.qual, prev.elemSpace
 	}
 	ms.init(out, o)
 	saved := *slot
@@ -249,7 +255,8 @@ func UnmarshalRead(in io.Reader, out any, opts ...Options) (err error) {
 // the end of the input. Within an
 // [UnmarshalerFrom] method or [UnmarshalFromFunc] function, it reads a child
 // of the element being unmarshaled, with the options of the enclosing call
-// followed by opts.
+// followed by opts. MaxDepth and MaxAttributes overrides apply only
+// for this call. MaxDepth counts all open elements.
 func UnmarshalDecode(in *xmltext.Decoder, out any, opts ...Options) (err error) {
 	slot := export.DecoderState(in)
 	prev, _ := (*slot).(*unmarshalState)
@@ -258,12 +265,21 @@ func UnmarshalDecode(in *xmltext.Decoder, out any, opts ...Options) (err error) 
 	}
 	us := new(unmarshalState)
 	o := xmlopts.Join(opts...)
+	if o.Set&xmlopts.HasMaxDepth != 0 {
+		old := export.SetDecoderMaxDepth(in, o.MaxDepth)
+		defer export.SetDecoderMaxDepth(in, old)
+	}
+	if o.Set&xmlopts.HasMaxAttributes != 0 {
+		old := export.SetMaxAttributes(in, o.MaxAttributes)
+		defer export.SetMaxAttributes(in, old)
+	}
 	if o.Set&xmlopts.HasRecoverInvalidCharacters != 0 {
 		old := export.SetRecoverInvalidCharacters(in, o.RecoverInvalidCharacters)
 		defer export.SetRecoverInvalidCharacters(in, old)
 	}
 	if prev != nil {
 		o = xmlopts.Join(xmlopts.NewOption(prev.opts), xmlopts.NewOption(o))
+		us.qual, us.elemSpace = prev.qual, prev.elemSpace
 	}
 	us.init(in, o)
 	*slot = us
@@ -357,8 +373,6 @@ type arshaler struct {
 	// values and character data; nil if the type has none.
 	appendText func(*marshalState, []byte, addressableValue) ([]byte, error)
 	parseText  func(*unmarshalState, []byte, addressableValue) error
-
-	nonDefault bool
 }
 
 var lookupArshalerCache sync.Map // map[reflect.Type]*arshaler

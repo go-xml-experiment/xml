@@ -183,3 +183,31 @@ func TestQualifiedNameCollision(t *testing.T) {
 		t.Fatalf("unqualified: %+v, %v", got, err)
 	}
 }
+
+func TestQualifiedNestedOptions(t *testing.T) {
+	type value string
+	type root struct {
+		XMLName struct{} `xml:"urn:n root,qualified"`
+		Field   value
+	}
+	m := MarshalToFunc(func(e *xmltext.Encoder, v value) error {
+		return MarshalEncode(e, qChild{Leaf: string(v)}, OmitZeroFields(false))
+	})
+	u := UnmarshalFromFunc(func(d *xmltext.Decoder, _ xmltext.Token, v *value) error {
+		var child qChild
+		if err := UnmarshalDecode(d, &child, OmitZeroFields(false)); err != nil {
+			return err
+		}
+		*v = value(child.Leaf)
+		_, err := d.ReadToken()
+		return err
+	})
+	const want = `<root xmlns="urn:n"><Field><qChild><leaf>ok</leaf></qChild></Field></root>`
+	if b, err := Marshal(root{Field: "ok"}, WithMarshalers(m)); err != nil || string(b) != want {
+		t.Errorf("Marshal: %s, %v", b, err)
+	}
+	var got root
+	if err := Unmarshal([]byte(want), &got, WithUnmarshalers(u)); err != nil || got.Field != "ok" {
+		t.Errorf("Unmarshal: %+v, %v", got, err)
+	}
+}

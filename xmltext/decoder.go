@@ -7,6 +7,7 @@ package xmltext
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"io"
 	"math"
 	"sync"
@@ -166,6 +167,7 @@ type Decoder struct {
 	rawEnd   bool // loose mismatch reports the lexical prefix, as v1 does
 	partial  bool // the Text or CData token continues in the next one (SplitText)
 	readFull bool // the last Read filled all the room it was offered: more input is likely
+	guardAt  int  // element the current unmarshaler must stop at
 	maxAttrs int  // attributes per start tag; MaxInt if unlimited
 
 	nameArena   []byte
@@ -279,10 +281,7 @@ func (d *Decoder) reset(opts []Options) {
 	if o.Set&xmlopts.HasAllowFragments == 0 {
 		d.frags = d.perm
 	}
-	d.maxAttrs = o.MaxAttributes
-	if d.maxAttrs <= 0 {
-		d.maxAttrs = math.MaxInt
-	}
+	d.maxAttrs = attributeLimit(o.MaxAttributes)
 	d.refMax = 66 // 64-byte names, '&' and ';'
 	for name := range o.Entities {
 		d.refMax = max(d.refMax, len(name)+2)
@@ -291,6 +290,13 @@ func (d *Decoder) reset(opts []Options) {
 	if o.Set&xmlopts.HasAllowUnknownEntities == 0 {
 		d.unknownOK = d.loose
 	}
+}
+
+func attributeLimit(n int) int {
+	if n <= 0 {
+		return math.MaxInt
+	}
+	return n
 }
 
 // InputOffset returns the stream offset just after the last token returned.
@@ -555,6 +561,9 @@ func (d *Decoder) PeekKind() Kind {
 		return EndElement
 	}
 	if d.popEnd {
+		if len(d.stack) == d.guardAt {
+			return EOF
+		}
 		d.popTop()
 	}
 	done, err := d.ensureBoundary()
@@ -601,6 +610,9 @@ func (d *Decoder) ReadToken() (Token, error) {
 	}
 	d.rawEnd = false
 	if d.popEnd {
+		if len(d.stack) == d.guardAt {
+			return d.fail(errors.New("xmltext: unmarshaler read past its end element"))
+		}
 		d.popTop()
 	}
 	if d.selfEnd {
