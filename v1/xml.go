@@ -972,89 +972,11 @@ func escapeText(w io.Writer, s []byte, escapeNewline bool) error {
 	return err
 }
 
-// EscapeString writes to p the properly escaped XML equivalent
-// of the plain text data s.
-func (p *printer) EscapeString(s string) {
-	var esc []byte
-	last := 0
-	for i := 0; i < len(s); {
-		r, width := utf8.DecodeRuneInString(s[i:])
-		i += width
-		switch r {
-		case '"':
-			esc = escQuot
-		case '\'':
-			esc = escApos
-		case '&':
-			esc = escAmp
-		case '<':
-			esc = escLT
-		case '>':
-			esc = escGT
-		case '\t':
-			esc = escTab
-		case '\n':
-			esc = escNL
-		case '\r':
-			esc = escCR
-		default:
-			if !isInCharacterRange(r) || (r == 0xFFFD && width == 1) {
-				esc = escFFFD
-				break
-			}
-			continue
-		}
-		p.WriteString(s[last : i-width])
-		p.Write(esc)
-		last = i
-	}
-	p.WriteString(s[last:])
-}
-
 // Escape is like [EscapeText] but omits the error return value.
 // It is provided for backwards compatibility with Go 1.0.
 // Code targeting Go 1.1 or later should use [EscapeText].
 func Escape(w io.Writer, s []byte) {
 	EscapeText(w, s)
-}
-
-var (
-	cdataStart  = []byte("<![CDATA[")
-	cdataEnd    = []byte("]]>")
-	cdataEscape = []byte("]]]]><![CDATA[>")
-)
-
-// emitCDATA writes to w the CDATA-wrapped plain text data s.
-// It escapes CDATA directives nested in s.
-func emitCDATA(w io.Writer, s []byte) error {
-	if len(s) == 0 {
-		return nil
-	}
-	if _, err := w.Write(cdataStart); err != nil {
-		return err
-	}
-
-	for {
-		before, after, ok := bytes.Cut(s, cdataEnd)
-		if !ok {
-			break
-		}
-		// Found a nested CDATA directive end.
-		if _, err := w.Write(before); err != nil {
-			return err
-		}
-		if _, err := w.Write(cdataEscape); err != nil {
-			return err
-		}
-		s = after
-	}
-
-	if _, err := w.Write(s); err != nil {
-		return err
-	}
-
-	_, err := w.Write(cdataEnd)
-	return err
 }
 
 // procInst parses the `param="..."` or `param='...'`

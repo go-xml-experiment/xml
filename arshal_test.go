@@ -568,3 +568,94 @@ func TestInnerXMLDuringCapture(t *testing.T) {
 		t.Fatalf("capture: %q", got)
 	}
 }
+
+func TestRawTextOverrides(t *testing.T) {
+	type secret string
+	type message struct {
+		Body    secret `xml:",cdata"`
+		Comment []byte `xml:",comment"`
+	}
+	m := message{"private", []byte("hidden")}
+	b, err := Marshal(m, WithMarshalers(JoinMarshalers(
+		MarshalFunc(func(secret) ([]byte, error) { return []byte("body"), nil }),
+		MarshalFunc(func([]byte) ([]byte, error) { return []byte("note"), nil }),
+	)))
+	if err != nil || string(b) != "<message><![CDATA[body]]><!--note--></message>" {
+		t.Fatalf("%s, %v", b, err)
+	}
+	err = Unmarshal(b, &m, WithUnmarshalers(JoinUnmarshalers(
+		UnmarshalFunc(func(b []byte, v *secret) error { *v = secret("read " + string(b)); return nil }),
+		UnmarshalFunc(func(b []byte, v *[]byte) error { *v = append([]byte("read "), b...); return nil }),
+	)))
+	if err != nil || m.Body != "read body" || string(m.Comment) != "read note" {
+		t.Fatalf("%+v, %v", m, err)
+	}
+}
+
+func TestInvalidFieldTypes(t *testing.T) {
+	type item struct {
+		XMLName Name `xml:"urn:test item"`
+	}
+	type list struct {
+		Items []item `xml:"other"`
+	}
+	type array struct {
+		Items [1]*item `xml:"other"`
+	}
+	type raw struct {
+		Value int `xml:",innerxml"`
+	}
+	for _, v := range []any{&list{}, &array{}, &raw{42}} {
+		if _, err := Marshal(v); err == nil {
+			t.Errorf("Marshal accepted %T", v)
+		}
+		if err := Unmarshal([]byte("<root/>"), v); err == nil {
+			t.Errorf("Unmarshal accepted %T", v)
+		}
+	}
+}
+
+func TestRecursiveEmbedding(t *testing.T) {
+	type Node struct {
+		*Node
+		Value string
+	}
+	roundtrip(t, Node{Value: "ok"}, "<Node><Value>ok</Value></Node>")
+}
+
+func TestSkipAfterPendingAttr(t *testing.T) {
+	type value struct {
+		XMLName struct{} `xml:"urn:n n"`
+	}
+	f := MarshalToFunc(func(e *xmltext.Encoder, _ value) error {
+		if err := e.Attr(Name{Local: "extra"}, "yes"); err != nil {
+			return err
+		}
+		return SkipFunc
+	})
+	if _, err := Marshal(value{}, WithMarshalers(f)); !errors.Is(err, errSkipMisplace) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestOmitZeroContent(t *testing.T) {
+	type number struct {
+		N       int `xml:",chardata"`
+		Comment int `xml:",comment"`
+	}
+	b, err := Marshal(number{}, OmitZeroFields(true))
+	if err != nil || string(b) != "<number/>" {
+		t.Fatalf("%s, %v", b, err)
+	}
+}
+
+func TestNonByteArray(t *testing.T) {
+	type pair struct{ A [2]int }
+	b, err := Marshal(pair{[2]int{1, 2}})
+	if err != nil || string(b) != "<pair><A>1</A><A>2</A></pair>" {
+		t.Fatalf("%s, %v", b, err)
+	}
+	if err := Unmarshal(b, &pair{}); !errors.Is(err, errUnsupported) {
+		t.Fatalf("got %v", err)
+	}
+}

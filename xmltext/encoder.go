@@ -41,13 +41,14 @@ import (
 // After the first error every method returns that error and nothing more
 // is written. An Encoder is not safe for concurrent use.
 type Encoder struct {
-	user    any // state of the the v2 package call writing to e; see export.go
-	w       io.Writer
-	buf     []byte
-	limit   int
-	flushed int64
-	err     error
-	closed  bool
+	user     any // state of the the v2 package call writing to e; see export.go
+	w        io.Writer
+	buf      []byte
+	limit    int
+	maxDepth int
+	flushed  int64
+	err      error
+	closed   bool
 
 	legacy   bool
 	replace  bool
@@ -161,10 +162,14 @@ func (e *Encoder) Reset(w io.Writer, opts ...Options) {
 		user:     e.user,
 		attrSet:  e.attrSet,
 		limit:    4096,
+		maxDepth: o.MaxDepth,
 		legacy:   o.LegacyOutput,
 		replace:  o.ReplaceInvalidCharacters,
 		ipre:     o.IndentPrefix,
 		iunit:    o.IndentUnit,
+	}
+	if e.legacy {
+		e.maxDepth = xmlopts.DefaultMaxDepth * 100
 	}
 	if o.Set&xmlopts.HasBufferSize != 0 && o.BufferSize > 0 {
 		e.limit = o.BufferSize
@@ -360,7 +365,7 @@ func (e *Encoder) BeginElement(name Name) error {
 			return e.failf("multiple root elements")
 		}
 	}
-	if len(e.stack) >= xmlopts.DefaultMaxDepth*100 {
+	if len(e.stack) >= e.maxDepth {
 		return e.failf("exceeded max depth")
 	}
 	e.rooted = true

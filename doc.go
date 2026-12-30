@@ -75,8 +75,10 @@
 // value or text (xsi:type="p:T") stays declared. Without such a field the
 // declarations are dropped and Marshal generates prefixes (ns1, ns2, ...).
 //
-// A slice or array other than a byte slice is marshaled as one element per
-// item, all with the same name; unmarshaling appends one item per element.
+// Byte slices and byte arrays hold text. Other slices and arrays marshal
+// as one element per item, all with the same name. Unmarshal appends one
+// item per element to a slice and rejects non-byte arrays.
+// An innerxml field must hold a string or byte slice, optionally through pointers.
 // A nil pointer or interface is omitted.
 //
 // # Methods and functions

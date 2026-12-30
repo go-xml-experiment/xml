@@ -7,6 +7,7 @@ package xml
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 
@@ -102,7 +103,7 @@ func cachedStructFields(t reflect.Type, legacy bool) (*structFields, error) {
 
 func makeStructFields(t reflect.Type, legacy bool) (*structFields, error) {
 	sf := &structFields{anyAttr: -1, anyElem: -1, chardata: -1, comment: -1, innerxml: -1, legacy: legacy}
-	if err := sf.add(t, t, nil); err != nil {
+	if err := sf.add(t, t, nil, nil); err != nil {
 		return nil, err
 	}
 	for i := range sf.list {
@@ -164,7 +165,7 @@ func makeStructFields(t reflect.Type, legacy bool) (*structFields, error) {
 
 // add adds the fields of t, which is root or a struct embedded in it at
 // index prefix.
-func (sf *structFields) add(root, t reflect.Type, prefix []int) error {
+func (sf *structFields) add(root, t reflect.Type, prefix []int, ancestors []reflect.Type) error {
 	for i := range t.NumField() {
 		f := t.Field(i)
 		tag := f.Tag.Get("xml")
@@ -178,8 +179,11 @@ func (sf *structFields) add(root, t reflect.Type, prefix []int) error {
 				et = et.Elem()
 			}
 			if et.Kind() == reflect.Struct {
+				if et == t || slices.Contains(ancestors, et) {
+					continue
+				}
 				inner := &structFields{legacy: sf.legacy}
-				if err := inner.add(root, et, index); err != nil {
+				if err := inner.add(root, et, index, append(ancestors, t)); err != nil {
 					return err
 				}
 				if sf.xmlname == nil && inner.xmlname != nil {
@@ -283,6 +287,15 @@ func parseField(t reflect.Type, f *reflect.StructField, legacy bool) (*field, er
 			return nil, fmt.Errorf("xml: invalid tag in field %s of type %s: %q", f.Name, t, f.Tag.Get("xml"))
 		}
 	}
+	if !legacy && fi.flags&fInnerXML != 0 {
+		typ := f.Type
+		for typ.Kind() == reflect.Pointer {
+			typ = typ.Elem()
+		}
+		if typ.Kind() != reflect.String && !(typ.Kind() == reflect.Slice && typ.Elem().Kind() == reflect.Uint8) {
+			return nil, fmt.Errorf("xml: innerxml field %s.%s must hold a string or byte slice", t, f.Name)
+		}
+	}
 	if fi.name.Space != "" && tag == "" {
 		return nil, fmt.Errorf("xml: namespace without name in field %s of type %s: %q", f.Name, t, f.Tag.Get("xml"))
 	}
@@ -317,7 +330,11 @@ func parseField(t reflect.Type, f *reflect.StructField, legacy bool) (*field, er
 		fi.parents = parents[:len(parents)-1]
 	}
 	if fi.flags&fElement != 0 {
-		if xn := typeXMLName(f.Type); xn != nil {
+		xn := typeXMLName(f.Type)
+		if xn == nil && !legacy {
+			xn = typeXMLName(itemType(f.Type))
+		}
+		if xn != nil {
 			if xn.name.Local != fi.name.Local {
 				return nil, fmt.Errorf("xml: name %q in tag of %s.%s conflicts with name %q in %s.XMLName",
 					fi.name.Local, t, f.Name, xn.name.Local, f.Type)
@@ -328,9 +345,6 @@ func parseField(t reflect.Type, f *reflect.StructField, legacy bool) (*field, er
 				// match.
 				fi.name.Space = xn.name.Space
 			}
-		} else if xn := typeXMLName(itemType(f.Type)); xn != nil && xn.name.Local == fi.name.Local && !legacy {
-			// The same for the items of a slice or array.
-			fi.name.Space = xn.name.Space
 		}
 	}
 	return fi, nil

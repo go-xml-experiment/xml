@@ -132,10 +132,10 @@ func (f *typedMarshaler) marshal(ms *marshalState, name xmltext.Name, va address
 	prevSpace := ms.elemSpace
 	defer func() { ms.elemSpace = prevSpace }()
 	ms.elemSpace = name.Space
-	depth, off := enc.StackDepth(), enc.OutputOffset()+int64(enc.Buffered())
+	depth, off := enc.StackDepth(), enc.OutputOffset()
 	err = f.content(ms, va)
 	if err == SkipFunc {
-		if a.content == nil || enc.StackDepth() != depth || enc.OutputOffset()+int64(enc.Buffered()) != off {
+		if a.content == nil || enc.StackDepth() != depth || enc.OutputOffset() != off || export.PendingAttrs(enc) {
 			return newMarshalError(ms, name, t, errSkipMisplace)
 		}
 		ms.elemSpace = name.Space

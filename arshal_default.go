@@ -623,11 +623,11 @@ func (ms *marshalState) marshalFields(sf *structFields, va addressableValue) err
 			}
 		}
 		open = open[:keep]
+		if isNil(fv) || ms.omit(f, fv) {
+			continue
+		}
 		switch f.flags & fMode {
 		case fCharData, fCDATA:
-			if isNil(fv) {
-				continue
-			}
 			b, err := ms.appendRawText(fv)
 			if err != nil {
 				return newMarshalError(ms, f.name, f.typ, err)
@@ -641,9 +641,6 @@ func (ms *marshalState) marshalFields(sf *structFields, va addressableValue) err
 				return err
 			}
 		case fComment:
-			if isNil(fv) {
-				continue
-			}
 			b, err := ms.appendRawText(fv)
 			if err != nil {
 				return newMarshalError(ms, f.name, f.typ, err)
@@ -672,9 +669,6 @@ func (ms *marshalState) marshalFields(sf *structFields, va addressableValue) err
 				}
 			}
 		default: // element
-			if ms.omit(f, fv) || isNil(fv) {
-				continue
-			}
 			for _, p := range f.parents[keep:] {
 				if err := enc.BeginElement(ms.resolve(xmltext.Name{Local: p})); err != nil {
 					return err
@@ -698,11 +692,13 @@ func (ms *marshalState) marshalFields(sf *structFields, va addressableValue) err
 // string or byte slice as is, any other type in its text form. The result
 // is valid until the next use of ms.buf.
 func (ms *marshalState) appendRawText(fv addressableValue) ([]byte, error) {
-	switch {
-	case fv.Kind() == reflect.String:
-		return unsafeBytes(fv.String()), nil
-	case fv.Type() == bytesType:
-		return fv.Bytes(), nil
+	if ms.marshalers == nil {
+		switch fv.Type() {
+		case stringType:
+			return unsafeBytes(fv.String()), nil
+		case bytesType:
+			return fv.Bytes(), nil
+		}
 	}
 	b, err := ms.appendTextValue(ms.buf[:0], fv)
 	ms.buf = b[:0]
@@ -896,7 +892,7 @@ func (us *unmarshalState) unmarshalStruct(sf *structFields, va addressableValue)
 		if !ok {
 			return us.embeddedPointerError(va.Type())
 		}
-		err = us.setRawText(fv, text)
+		err = us.parseTextWith(text, fv, f.fncs)
 	}
 	if err == nil && sf.comment >= 0 {
 		f := &sf.list[sf.comment]
@@ -904,7 +900,7 @@ func (us *unmarshalState) unmarshalStruct(sf *structFields, va addressableValue)
 		if !ok {
 			return us.embeddedPointerError(va.Type())
 		}
-		err = us.setRawText(fv, comment)
+		err = us.parseTextWith(comment, fv, f.fncs)
 	}
 	us.putBuf(text)
 	us.putBuf(comment)
@@ -1062,18 +1058,4 @@ func hasPath(f *field, path []string) bool {
 		}
 	}
 	return true
-}
-
-// setRawText sets a chardata or comment field: a string or byte slice
-// directly, any other type from its text form.
-func (us *unmarshalState) setRawText(fv addressableValue, b []byte) error {
-	switch {
-	case fv.Kind() == reflect.String:
-		fv.SetString(string(b))
-		return nil
-	case fv.Type() == bytesType:
-		fv.SetBytes(append([]byte{}, b...))
-		return nil
-	}
-	return us.parseTextValue(b, fv)
 }

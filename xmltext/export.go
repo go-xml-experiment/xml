@@ -66,6 +66,11 @@ func (export) PreferDefaultNamespace(e *Encoder) {
 	}
 }
 
+// PendingAttrs reports attributes not yet counted by OutputOffset.
+func (export) PendingAttrs(e *Encoder) bool {
+	return e.inStart && !e.eager && len(e.tattrs) != 0
+}
+
 // Capturing reports whether d has a capture active; see StartCapture.
 func (export) Capturing(d *Decoder) bool { return d.capturing }
 

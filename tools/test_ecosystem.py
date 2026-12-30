@@ -18,9 +18,15 @@ class EcosystemTest(unittest.TestCase):
             source.mkdir()
             (source / "go.mod").write_text("module example.org/sample\n\ngo 1.25\n")
             (source / "sample_test.go").write_text('''package sample
-import "encoding/xml"
-import "testing"
+import (
+    "testing"
+    "encoding/xml" // retain this comment
+)
+const untouched = `line
+"encoding/xml"
+end`
 func TestXML(t *testing.T) {
+    if untouched != "line\\n\\"encoding/xml\\"\\nend" { t.Fatal(untouched) }
     var s string
     if err := xml.Unmarshal([]byte("<s>ok</s>"), &s); err != nil || s != "ok" {
         t.Fatal(s, err)

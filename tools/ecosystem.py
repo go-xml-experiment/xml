@@ -18,9 +18,6 @@ REPO = Path(__file__).resolve().parent.parent
 V1 = "github.com/go-xml-experiment/xml/v1"
 ROOT_MOD = "github.com/go-xml-experiment/xml"
 
-IMPORT_BLOCK = re.compile(r'(?m)^(\s*)(?:(\w+|_|\.)\s+)?"encoding/xml"(\s*)$')
-IMPORT_ONE = re.compile(r'(?m)^import\s+(?:(\w+|_|\.)\s+)?"encoding/xml"')
-
 
 def sh(cmd, cwd, env=None, timeout=3600, check=False):
     e = dict(os.environ)
@@ -58,30 +55,9 @@ def run_tests(d, pattern="./...", env=None, mod="-mod=mod"):
             "build_failed": build_failed, "stderr": p.stderr[-4000:], "stdout_tail": "".join(l for l in p.stdout.splitlines(True) if not l.startswith("{"))[-3000:], "seconds": round(time.time() - t0, 1)}
 
 
-def rewrite_imports(d, include_vendor=False):
-    n = 0
-    for f in Path(d).rglob("*.go"):
-        if ".git" in f.parts or (not include_vendor and "vendor" in f.parts):
-            continue
-        if "Clickin" in f.parts:
-            continue  # the replacement itself
-        s = f.read_text(errors="replace")
-        if '"encoding/xml"' not in s:
-            continue
-
-        def blk(m):
-            alias = m.group(2) or "xml"
-            return f'{m.group(1)}{alias} "{V1}"{m.group(3)}'
-
-        def one(m):
-            alias = m.group(1) or "xml"
-            return f'import {alias} "{V1}"'
-        s2 = IMPORT_BLOCK.sub(blk, s)
-        s2 = IMPORT_ONE.sub(one, s2)
-        if s2 != s:
-            f.write_text(s2)
-            n += 1
-    return n
+def rewrite_imports(d):
+    p = sh(["go", "run", "./tools/rewrite_imports.go", str(Path(d).resolve()), V1], REPO, check=True)
+    return int(p.stdout)
 
 
 def main():
@@ -120,7 +96,7 @@ def main():
             sh(["go", "mod", "tidy", "-e"], d)
             pv = sh(["go", "mod", "vendor"], d)
             r["vendor_error"] = pv.stderr[-1500:] if pv.returncode else ""
-            r["rewritten_vendor_files"] = rewrite_imports(vend, include_vendor=True) if pv.returncode == 0 else 0
+            r["rewritten_vendor_files"] = rewrite_imports(vend) if pv.returncode == 0 else 0
             r["v1"] = run_tests(d, pattern, mod="-mod=vendor" if pv.returncode == 0 else "-mod=mod")
             base, v1 = r["baseline"]["tests"], r["v1"]["tests"]
             r["regressions"] = sorted(k for k, v in base.items() if v == "pass" and v1.get(k) != "pass")

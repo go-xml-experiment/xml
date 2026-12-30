@@ -462,3 +462,21 @@ func TestEscapeLegacy(t *testing.T) {
 		}
 	}
 }
+
+func TestEncoderMaxDepth(t *testing.T) {
+	var b bytes.Buffer
+	e := NewEncoder(&b, MaxDepth(1))
+	n := Name{Local: "n"}
+	if err := e.BeginElement(n); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.BeginElement(n); err == nil {
+		t.Fatal("accepted a second level")
+	}
+	e.Reset(&b, MaxDepth(2))
+	for range 2 {
+		if err := e.BeginElement(n); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
