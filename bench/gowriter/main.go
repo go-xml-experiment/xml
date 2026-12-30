@@ -146,6 +146,13 @@ func foldBytes(seed uint32, value []byte) uint32 {
 
 func xmlSpace(b byte) bool { return b == ' ' || b == '\t' || b == '\r' || b == '\n' }
 
+func foldName(sum uint32, name xmltext.Name) uint32 {
+	if name.Space != "" {
+		sum = foldBytes(sum, []byte(name.Space)) * 31 // separate the URI from the local name
+	}
+	return foldBytes(sum, []byte(name.Local))
+}
+
 func checksum(data []byte) (uint64, int32, error) {
 	d := xmltext.NewDecoderBytes(data)
 	var events uint64
@@ -177,17 +184,17 @@ func checksum(data []byte) (uint64, int32, error) {
 		case xmltext.StartElement:
 			flush()
 			events++
-			sum = foldBytes(sum*31+'S', []byte(t.Name().Local))
+			sum = foldName(sum*31+'S', t.Name())
 			it := t.Attrs()
 			sum = (sum ^ uint32(it.Len())) * 16777619
 			for it.Next() {
-				sum = foldBytes(sum, []byte(it.Name().Local))
+				sum = foldName(sum, it.Name())
 				sum = foldBytes(sum, it.Value())
 			}
 		case xmltext.EndElement:
 			flush()
 			events++
-			sum = foldBytes(sum*31+'E', []byte(t.Name().Local))
+			sum = foldName(sum*31+'E', t.Name())
 		case xmltext.Text, xmltext.CData:
 			pending = append(pending, t.Text()...)
 		}

@@ -46,3 +46,15 @@ func TestXML(t *testing.T) {
             self.assertEqual(result["counts"]["v1_pass"], 1)
             self.assertEqual(marker.read_text(), "keep")
             self.assertEqual(list(existing.parent.iterdir()), [existing])
+
+            for pattern in ("./missing", "./... -run=NoSuchTest"):
+                with self.subTest(pattern=pattern):
+                    run = subprocess.run([sys.executable, script, "work", "report.json",
+                                          f"invalid=source#{pattern}"], cwd=root, capture_output=True, text=True)
+                    self.assertNotEqual(run.returncode, 0)
+                    self.assertNotIn("regressions: 0", run.stdout)
+                    invalid = json.loads((root / "report.json").read_text())["invalid"]
+                    self.assertIn("baseline", invalid["error"])
+                    if pattern == "./missing":
+                        self.assertNotEqual(invalid["baseline"]["returncode"], 0)
+                        self.assertTrue(invalid["baseline"]["build_failed"])

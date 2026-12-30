@@ -33,10 +33,13 @@ def run_tests(d, pattern="./...", env=None, mod="-mod=mod"):
     t0 = time.time()
     p = sh(["go", "test", "-json", "-count=1", "-timeout", "20m", "-vet=off", mod] + pattern.split(), d, env=env, timeout=7200)
     res, pkgs, out = {}, {}, {}
+    failure = re.compile(r"FAIL\s+(\S+)\s+\[(?:build|setup) failed\]")
+    build_failed = set(failure.findall(p.stderr))
     for line in p.stdout.splitlines():
         try:
             ev = json.loads(line)
         except ValueError:
+            build_failed.update(failure.findall(line))
             continue
         pk, test, act = ev.get("Package"), ev.get("Test"), ev.get("Action")
         if test:
@@ -48,11 +51,11 @@ def run_tests(d, pattern="./...", env=None, mod="-mod=mod"):
         elif act in ("pass", "fail", "skip"):
             pkgs[pk] = act
         elif act == "output":
-            out.setdefault(pk, []).append(ev.get("Output", ""))
-    # "FAIL pkg [build failed]" lines come on stderr/stdout of go test
-    build_failed = sorted(set(re.findall(r"FAIL\s+(\S+)\s+\[(?:build|setup) failed\]", p.stdout + p.stderr)))
-    return {"tests": res, "pkgs": pkgs, "output": {k: "".join(v)[-3000:] for k, v in out.items()},
-            "build_failed": build_failed, "stderr": p.stderr[-4000:], "stdout_tail": "".join(l for l in p.stdout.splitlines(True) if not l.startswith("{"))[-3000:], "seconds": round(time.time() - t0, 1)}
+            output = ev.get("Output", "")
+            out.setdefault(pk, []).append(output)
+            build_failed.update(failure.findall(output))
+    return {"returncode": p.returncode, "tests": res, "pkgs": pkgs, "output": {k: "".join(v)[-3000:] for k, v in out.items()},
+            "build_failed": sorted(build_failed), "stderr": p.stderr[-4000:], "stdout_tail": "".join(l for l in p.stdout.splitlines(True) if not l.startswith("{"))[-3000:], "seconds": round(time.time() - t0, 1)}
 
 
 def rewrite_imports(d):
@@ -65,6 +68,7 @@ def main():
     work.mkdir(parents=True, exist_ok=True)
     mods = [a.split("=", 1) for a in sys.argv[3:]]  # NAME=URL or NAME=URL#"pkg pattern ..."
     out = json.load(open(report)) if report.exists() else {}
+    failed = False
     for name, url in mods:
         url, _, pattern = url.partition("#")
         pattern = pattern or "./..."
@@ -76,7 +80,9 @@ def main():
             r["files_importing_encoding_xml"] = int(sh(["sh", "-c", "grep -rl '\"encoding/xml\"' --include=*.go . | grep -v vendor | wc -l"], d).stdout.strip() or 0)
             gomod = d / "go.mod"
             if not gomod.exists():
+                failed = True
                 r["error"] = "no go.mod"
+                print(name, r["error"], file=sys.stderr)
                 out[name] = r
                 report.write_text(json.dumps(out, indent=1))
                 continue
@@ -104,10 +110,26 @@ def main():
             r["baseline_failing"] = sorted(k for k, v in base.items() if v == "fail")
             r["counts"] = {"baseline_pass": sum(v == "pass" for v in base.values()), "baseline_fail": sum(v == "fail" for v in base.values()),
                            "v1_pass": sum(v == "pass" for v in v1.values()), "v1_fail": sum(v == "fail" for v in v1.values())}
+            errors = []
+            for label in ("baseline", "v1"):
+                run = r[label]
+                failures = [pkg for pkg, status in run["pkgs"].items() if status == "fail"]
+                if run["returncode"] or failures:
+                    errors.append(f"{label}: go test exited {run['returncode']}, failed packages: {failures}")
+                elif not r["counts"][label + "_pass"]:
+                    errors.append(f"{label}: no passing tests")
+            if errors:
+                failed = True
+                r["error"] = "; ".join(errors)
         out[name] = r
         report.write_text(json.dumps(out, indent=1))
+        if "error" in r:
+            print(name, r["error"], file=sys.stderr)
+            continue
         print(name, r["counts"], "regressions:", len(r["regressions"]), "build_failed:", r["v1"]["build_failed"], flush=True)
+
+    return int(failed)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

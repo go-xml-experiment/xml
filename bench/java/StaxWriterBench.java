@@ -2,6 +2,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
+import java.util.Locale;
 import javax.xml.stream.XMLOutputFactory;
 import javax.xml.stream.XMLStreamWriter;
 
@@ -28,7 +29,7 @@ public final class StaxWriterBench {
       element(writer, "author", "Author Name " + id);
       element(writer, "isbn", "978" + (100000000 + ((id * 48271) % 900000000)));
       element(writer, "publisher", "Sample Publisher " + id);
-      element(writer, "publishDate", String.format("%d-%02d-%02d", 2020 + id % 5, id % 12 + 1, id % 28 + 1));
+      element(writer, "publishDate", String.format(Locale.ROOT, "%d-%02d-%02d", 2020 + id % 5, id % 12 + 1, id % 28 + 1));
       element(writer, "description", DESCRIPTION);
       writer.writeStartElement("chapters");
       for (int c = 1; c <= 3; c++) {
@@ -58,7 +59,7 @@ public final class StaxWriterBench {
       File f = new File(args[2]);
       generate(new FileOutputStream(f), records);
       double s = (System.nanoTime() - t) / 1e9;
-      System.out.printf("{\"records\":%d,\"bytes\":%d,\"seconds\":%.9f}%n", records, f.length(), s);
+      System.out.printf(Locale.ROOT, "{\"records\":%d,\"bytes\":%d,\"seconds\":%.9f}%n", records, f.length(), s);
       return;
     }
     int warm = Integer.parseInt(args[2]), runs = Integer.parseInt(args[3]);
