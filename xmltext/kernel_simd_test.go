@@ -14,7 +14,7 @@ import (
 
 func TestSIMDTextWidth(t *testing.T) {
 	width := (simd.Uint8s{}).Len()
-	t.Logf("SIMD vector width: %d bytes", width)
+	t.Logf("SIMD vector width: %d bits (%d bytes), emulated=%t", simd.VectorBits(), width, simd.Emulated())
 	b := bytes.Repeat([]byte("한글A"), width)
 	if got := plain3Prefix(b); got < width {
 		t.Fatalf("only %d bytes consumed from valid text", got)

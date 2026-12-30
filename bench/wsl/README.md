@@ -15,24 +15,32 @@ Use Go 1.21+ with toolchain downloads enabled, Python 3.8+, tar, gzip and standa
 - The printed results directory under `bench/out/` contains `summary.md`, test logs and raw JSON. The final `results.tar.gz` packages these with environment and input details. It excludes the binaries and generated XML. Review CPU and OS details before sharing.
 - The table shows median time per document across process medians. Positive throughput gain means the default build was faster. The comparison uses the same source for both builds, so shared parser changes are present in both.
 
-## Verify AVX-512 on amd64
+## Compare vector widths
 
-Run on a machine that exposes AVX-512 to the operating system or guest.
+Without a width option, the suite uses Go's selection and respects any
+existing `GODEBUG` setting. One run at the selected width is sufficient for
+the default suite. To compare widths on the same machine, run only the
+commands it supports.
 
 ```sh
-GOTOOLCHAIN=go1.28rc1 sh bench/wsl/run.sh --avx512 3
+sh bench/wsl/run.sh --simd=128 3
+sh bench/wsl/run.sh --simd=256 3
+sh bench/wsl/run.sh --simd=512 3
 ```
 
-The option requests up to 512 bits with `GODEBUG=simd=512`. It checks that
-Go actually selected **64-byte vectors** before generating inputs or timing.
-A smaller width or another architecture exits with an error. For example,
-the [Intel Core i5-13600K baseline](amd64-8896217.md) used 32-byte vectors
-and can run the default suite. The default suite also works on AMD Ryzen.
+For example, the [Intel Core i5-13600K baseline](amd64-8896217.md) used
+256-bit vectors. On that machine, compare 128 and 256 bits. The 512-bit
+run is optional.
 
-A successful run includes the vector boundary and partial-load tests, both
-build profiles and the six-document comparison. Keep `results.tar.gz` for
-each machine. Check `environment.txt` for the architecture, CPU flags,
-required mode and measured width before comparing results.
+The option sets the Go vector width limit through `GODEBUG=simd=N` for the
+duration of the script. Before timing, the suite checks `simd.VectorBits()`
+and `simd.Emulated()`. It stops if Go uses software emulation or selects a
+different width from the one requested. The width describes the vectors
+Go uses and does not identify a particular CPU instruction set.
+
+Each run creates a separate `results.tar.gz`. Its `environment.txt` records
+the requested and selected widths. Each throughput gain is relative to the
+scalar build in that run. Compare SIMD times across runs to compare widths.
 
 ## Optional comparisons with other runtimes
 
