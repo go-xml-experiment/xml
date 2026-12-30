@@ -44,7 +44,6 @@ type unmarshalState struct {
 	opts         xmlopts.Options
 	unmarshalers *Unmarshalers
 	bufs         [][]byte // free scratch buffers; see takeBuf
-	captures     int      // structs with an innerxml field being read
 
 	legacy bool             // encoding/xml semantics; see arshal_legacy_read.go
 	hooks  *xmllegacy.Hooks // if legacy

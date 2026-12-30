@@ -88,3 +88,12 @@ func TestParityAttrErrorLeavesNoTag(t *testing.T) {
 		t.Errorf("output %q, want %q", got, `<good></good>`)
 	}
 }
+
+func TestUnexportedEmbeddedPointer(t *testing.T) {
+	type hidden struct{ V string }
+	var v struct{ *hidden }
+	var e UnmarshalError
+	if err := Unmarshal([]byte("<outer><V>ok</V></outer>"), &v); !errors.As(err, &e) {
+		t.Fatalf("want UnmarshalError, got %v", err)
+	}
+}

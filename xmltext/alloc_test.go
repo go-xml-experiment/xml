@@ -206,3 +206,14 @@ func TestDecoderOwnNames(t *testing.T) {
 		}
 	}
 }
+
+func TestInternEightByteNames(t *testing.T) {
+	testenv.SkipIfOptimizationOff(t)
+	var cache stringCache
+	if n := testing.AllocsPerRun(10, func() {
+		makeString(&cache, []byte("customer"))
+		makeString(&cache, []byte("quantity"))
+	}); n != 0 {
+		t.Errorf("cached eight-byte names: %v allocations, want 0", n)
+	}
+}

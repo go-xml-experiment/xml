@@ -157,3 +157,29 @@ func qString(v qRoot) string {
 	}
 	return s
 }
+
+func TestQualifiedNameCollision(t *testing.T) {
+	type child struct {
+		A string `xml:"a"`
+		B string `xml:"urn:x a"`
+	}
+	type root struct {
+		XMLName struct{} `xml:"urn:x r,qualified"`
+		Child   child    `xml:"c"`
+	}
+	if _, err := Marshal(root{}); err == nil {
+		t.Fatal("accepted ambiguous fields on marshal")
+	}
+	if err := Unmarshal([]byte(`<r xmlns="urn:x"><c><a>one</a><a>two</a></c></r>`), new(root)); err == nil {
+		t.Fatal("accepted ambiguous fields on unmarshal")
+	}
+	in := child{"one", "two"}
+	b, err := Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got child
+	if err := Unmarshal(b, &got); err != nil || got != in {
+		t.Fatalf("unqualified: %+v, %v", got, err)
+	}
+}

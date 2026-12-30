@@ -184,7 +184,10 @@ func (us *unmarshalState) legacyValue(val reflect.Value, check bool, um, item un
 				}
 				return h.UnmarshalError(e)
 			}
-			fv, _ := fieldValue(addressableValue{Value: sv}, xn.index, true)
+			fv, ok := fieldValue(addressableValue{Value: sv}, xn.index, true)
+			if !ok {
+				return us.embeddedPointerError(sv.Type())
+			}
 			if fv.Type() == h.NameType {
 				setName(fv.Value, name)
 			}
@@ -204,7 +207,10 @@ func (us *unmarshalState) legacyValue(val reflect.Value, check bool, um, item un
 				f := &sf.list[i]
 				switch f.flags & fMode {
 				case fAttr:
-					fv, _ := fieldValue(addressableValue{Value: sv}, f.index, true)
+					fv, ok := fieldValue(addressableValue{Value: sv}, f.index, true)
+					if !ok {
+						return us.embeddedPointerError(sv.Type())
+					}
 					if an.Local == f.name.Local && (f.name.Space == "" || f.name.Space == an.Space) {
 						if err := us.legacyAttr(fv.Value, a, stable, f.um, f.umItem); err != nil {
 							return err
@@ -219,7 +225,10 @@ func (us *unmarshalState) legacyValue(val reflect.Value, check bool, um, item un
 			}
 			if !handled && anyAttr >= 0 {
 				f := &sf.list[anyAttr]
-				fv, _ := fieldValue(addressableValue{Value: sv}, f.index, true)
+				fv, ok := fieldValue(addressableValue{Value: sv}, f.index, true)
+				if !ok {
+					return us.embeddedPointerError(sv.Type())
+				}
 				if err := us.legacyAttr(fv.Value, a, stable, f.um, f.umItem); err != nil {
 					return err
 				}
@@ -231,22 +240,34 @@ func (us *unmarshalState) legacyValue(val reflect.Value, check bool, um, item un
 			switch f.flags & fMode {
 			case fCDATA, fCharData:
 				if !saveData.IsValid() {
-					fv, _ := fieldValue(addressableValue{Value: sv}, f.index, true)
+					fv, ok := fieldValue(addressableValue{Value: sv}, f.index, true)
+					if !ok {
+						return us.embeddedPointerError(sv.Type())
+					}
 					saveData, saveDataUM = fv.Value, f.um
 				}
 			case fComment:
 				if !saveComment.IsValid() {
-					fv, _ := fieldValue(addressableValue{Value: sv}, f.index, true)
+					fv, ok := fieldValue(addressableValue{Value: sv}, f.index, true)
+					if !ok {
+						return us.embeddedPointerError(sv.Type())
+					}
 					saveComment = fv.Value
 				}
 			case fAny, fAny | fElement:
 				if !saveAny.IsValid() {
-					fv, _ := fieldValue(addressableValue{Value: sv}, f.index, true)
+					fv, ok := fieldValue(addressableValue{Value: sv}, f.index, true)
+					if !ok {
+						return us.embeddedPointerError(sv.Type())
+					}
 					saveAny, saveAnyUM, saveAnyItem = fv.Value, f.um, f.umItem
 				}
 			case fInnerXML:
 				if !saveXML.IsValid() {
-					fv, _ := fieldValue(addressableValue{Value: sv}, f.index, true)
+					fv, ok := fieldValue(addressableValue{Value: sv}, f.index, true)
+					if !ok {
+						return us.embeddedPointerError(sv.Type())
+					}
 					saveXML = fv.Value
 					if !src.Capturing() {
 						saveXMLIndex = 0
@@ -578,7 +599,10 @@ loop:
 			}
 		}
 		if len(f.parents) == len(parents) && f.name.Local == name.Local {
-			fv, _ := fieldValue(addressableValue{Value: sv}, f.index, true)
+			fv, ok := fieldValue(addressableValue{Value: sv}, f.index, true)
+			if !ok {
+				return true, us.embeddedPointerError(sv.Type())
+			}
 			return true, us.legacyValue(fv.Value, true, f.um, f.umItem)
 		}
 		if len(f.parents) > len(parents) && f.parents[len(parents)] == name.Local {

@@ -249,6 +249,9 @@ func parseBytes(_ *unmarshalState, b []byte, va addressableValue) error {
 }
 
 func parseByteArray(_ *unmarshalState, b []byte, va addressableValue) error {
+	if len(b) > va.Len() {
+		return fmt.Errorf("cannot fit %d bytes in %v", len(b), va.Type())
+	}
 	n := copy(va.Bytes(), b)
 	clear(va.Bytes()[n:])
 	return nil
@@ -548,6 +551,9 @@ func (ms *marshalState) marshalStruct(sf *structFields, va addressableValue) err
 	prev := ms.qual
 	qual := sf.qualified(prev)
 	if qual && ms.elemSpace != "" {
+		if err := sf.checkQualified(ms.elemSpace); err != nil {
+			return newMarshalError(ms, xmltext.Name{}, va.Type(), err)
+		}
 		export.PreferDefaultNamespace(ms.enc)
 	}
 	ms.qual = qual
@@ -748,8 +754,22 @@ func (us *unmarshalState) resolve(n xmltext.Name) xmltext.Name {
 	return n
 }
 
+func (us *unmarshalState) embeddedPointerError(t reflect.Type) error {
+	err := fmt.Errorf("cannot set embedded pointer to unexported struct in %v", t)
+	if us.legacy {
+		return us.hooks.UnmarshalError(err.Error())
+	}
+	return newUnmarshalError(us, xmltext.Name{}, t, err)
+}
+
 func (us *unmarshalState) unmarshalStruct(sf *structFields, va addressableValue) error {
 	name := us.name()
+	qual := sf.qualified(us.qual)
+	if qual {
+		if err := sf.checkQualified(name.Space); err != nil {
+			return newUnmarshalError(us, name, va.Type(), err)
+		}
+	}
 	if xn := sf.xmlname; xn != nil {
 		if xn.name.Local != "" && xn.name.Local != name.Local {
 			return newUnmarshalError(us, name, va.Type(), fmt.Errorf("expected element type <%s> but have <%s>", xn.name.Local, name.Local))
@@ -759,7 +779,10 @@ func (us *unmarshalState) unmarshalStruct(sf *structFields, va addressableValue)
 			return newUnmarshalError(us, name, va.Type(), fmt.Errorf("expected element <%s> in %s but have %s", xn.name.Local, spaceString(want.Space), spaceString(name.Space)))
 		}
 		if isNameType(xn.typ) {
-			fv, _ := fieldValue(va, xn.index, true)
+			fv, ok := fieldValue(va, xn.index, true)
+			if !ok {
+				return us.embeddedPointerError(va.Type())
+			}
 			setName(fv.Value, name)
 		}
 	}
@@ -782,7 +805,10 @@ func (us *unmarshalState) unmarshalStruct(sf *structFields, va addressableValue)
 					if an.Space == "" {
 						an = xmltext.Name{Space: xmltext.XMLNSNamespace, Local: "xmlns"}
 					}
-					fv, _ := fieldValue(va, f.index, true)
+					fv, ok := fieldValue(va, f.index, true)
+					if !ok {
+						return us.embeddedPointerError(va.Type())
+					}
 					n := fv.Len()
 					fv.Set(reflect.Append(fv.Value, reflect.Zero(f.typ.Elem())))
 					setAttr(fv.Index(n), xmltext.Attr{Name: an, Value: string(value)})
@@ -796,7 +822,10 @@ func (us *unmarshalState) unmarshalStruct(sf *structFields, va addressableValue)
 			if f.name.Local != an.Local || f.name.Space != an.Space {
 				continue
 			}
-			fv, _ := fieldValue(va, f.index, true)
+			fv, ok := fieldValue(va, f.index, true)
+			if !ok {
+				return us.embeddedPointerError(va.Type())
+			}
 			var err error
 			if isAttrType(f.typ) {
 				setAttr(fv.Value, xmltext.Attr{Name: an, Value: string(value)})
@@ -814,7 +843,10 @@ func (us *unmarshalState) unmarshalStruct(sf *structFields, va addressableValue)
 		}
 		if sf.anyAttr >= 0 {
 			f := &sf.list[sf.anyAttr]
-			fv, _ := fieldValue(va, f.index, true)
+			fv, ok := fieldValue(va, f.index, true)
+			if !ok {
+				return us.embeddedPointerError(va.Type())
+			}
 			a := xmltext.Attr{Name: an, Value: string(value)}
 			switch {
 			case isAttrType(f.typ):
@@ -844,33 +876,34 @@ func (us *unmarshalState) unmarshalStruct(sf *structFields, va addressableValue)
 	// ones read their part of it from where their content starts.
 	base := 0
 	if sf.innerxml >= 0 {
-		if us.captures == 0 {
+		if !src.Capturing() {
 			src.StartCapture()
+			defer src.StopCapture()
 		}
-		us.captures++
 		base = src.CaptureLen()
-		defer func() {
-			if us.captures--; us.captures == 0 {
-				src.StopCapture()
-			}
-		}()
 	}
 	// Only element names in the content depend on qualified; attribute
 	// names do not. elemSpace is not read unless qual is set.
 	prevSpace, prevQual := us.elemSpace, us.qual
-	if qual := sf.qualified(prevQual); qual || prevQual {
+	if qual || prevQual {
 		us.elemSpace, us.qual = name.Space, qual
 	}
 	err := us.unmarshalFields(sf, va, nil, base, &text, &comment)
 	us.elemSpace, us.qual = prevSpace, prevQual
 	if err == nil && sf.chardata >= 0 {
 		f := &sf.list[sf.chardata]
-		fv, _ := fieldValue(va, f.index, true)
+		fv, ok := fieldValue(va, f.index, true)
+		if !ok {
+			return us.embeddedPointerError(va.Type())
+		}
 		err = us.setRawText(fv, text)
 	}
 	if err == nil && sf.comment >= 0 {
 		f := &sf.list[sf.comment]
-		fv, _ := fieldValue(va, f.index, true)
+		fv, ok := fieldValue(va, f.index, true)
+		if !ok {
+			return us.embeddedPointerError(va.Type())
+		}
 		err = us.setRawText(fv, comment)
 	}
 	us.putBuf(text)
@@ -911,7 +944,10 @@ func (us *unmarshalState) unmarshalFields(sf *structFields, va addressableValue,
 				f = sf.matchQualified(n, bare, path)
 			}
 			if f != nil {
-				fv, _ := fieldValue(va, f.index, true)
+				fv, ok := fieldValue(va, f.index, true)
+				if !ok {
+					return us.embeddedPointerError(va.Type())
+				}
 				if err := us.unmarshalWith(fv, f.fncs); err != nil {
 					return err
 				}
@@ -925,7 +961,10 @@ func (us *unmarshalState) unmarshalFields(sf *structFields, va addressableValue,
 			}
 			if depth == 0 && sf.anyElem >= 0 {
 				f := &sf.list[sf.anyElem]
-				fv, _ := fieldValue(va, f.index, true)
+				fv, ok := fieldValue(va, f.index, true)
+				if !ok {
+					return us.embeddedPointerError(va.Type())
+				}
 				if err := us.unmarshalWith(fv, f.fncs); err != nil {
 					return err
 				}
@@ -940,11 +979,20 @@ func (us *unmarshalState) unmarshalFields(sf *structFields, va addressableValue,
 		case xmltext.EndElement:
 			if depth == 0 && sf.innerxml >= 0 {
 				f := &sf.list[sf.innerxml]
-				fv, _ := fieldValue(va, f.index, true)
+				fv, ok := fieldValue(va, f.index, true)
+				if !ok {
+					return us.embeddedPointerError(va.Type())
+				}
+				for fv.Kind() == reflect.Pointer {
+					if fv.IsNil() {
+						fv.Set(reflect.New(fv.Type().Elem()))
+					}
+					fv = addressableValue{Value: fv.Elem()}
+				}
 				switch {
 				case fv.Kind() == reflect.String:
 					fv.SetString(string(src.Captured(base, mark)))
-				case fv.Type() == bytesType:
+				case fv.Kind() == reflect.Slice && fv.Type().Elem().Kind() == reflect.Uint8:
 					fv.SetBytes(src.Captured(base, mark))
 				}
 			}

@@ -70,7 +70,8 @@ type structFields struct {
 	comment  int // first comment field, -1 if none
 	innerxml int // first innerxml field, -1 if none
 
-	legacy bool // encoding/xml rules; see cachedStructFields
+	qualifiedConflicts map[string]string // namespace to ambiguous local name
+	legacy             bool              // encoding/xml rules; see cachedStructFields
 }
 
 type structFieldsKey struct {
@@ -139,7 +140,18 @@ func makeStructFields(t reflect.Type, legacy bool) (*structFields, error) {
 		// once. An arshaler resolves the types it holds only when first
 		// used, so a recursive type does not recurse here.
 		for i := range sf.list {
-			sf.list[i].fncs = lookupArshaler(sf.list[i].typ)
+			f := &sf.list[i]
+			f.fncs = lookupArshaler(f.typ)
+			// An inherited default namespace can make two distinct tags identical.
+			if f.flags&fMode != fElement || f.name.Space == "" {
+				continue
+			}
+			if sf.match(xmltext.Name{Local: f.name.Local}, f.parents) != nil {
+				if sf.qualifiedConflicts == nil {
+					sf.qualifiedConflicts = make(map[string]string)
+				}
+				sf.qualifiedConflicts[f.name.Space] = f.name.Local
+			}
 		}
 	} else {
 		for i := range sf.list {
@@ -279,7 +291,11 @@ func parseField(t reflect.Type, f *reflect.StructField, legacy bool) (*field, er
 		return fi, nil
 	}
 	if tag == "" {
-		if xn := typeXMLName(f.Type); xn != nil && (fi.flags&fElement != 0 || legacy) {
+		xn := typeXMLName(f.Type)
+		if xn == nil && !legacy && fi.flags&fMode == fElement {
+			xn = typeXMLName(itemType(f.Type))
+		}
+		if xn != nil && (fi.flags&fElement != 0 || legacy) {
 			fi.name = xn.name
 		} else {
 			fi.name.Local = f.Name
@@ -336,6 +352,13 @@ func (sf *structFields) qualified(inherited bool) bool {
 		}
 	}
 	return inherited
+}
+
+func (sf *structFields) checkQualified(space string) error {
+	if local, ok := sf.qualifiedConflicts[space]; ok {
+		return fmt.Errorf("xml: conflicting fields for qualified element {%s}%s", space, local)
+	}
+	return nil
 }
 
 // itemType returns the item type of a slice or array type t, after
@@ -437,7 +460,7 @@ outer:
 
 // fieldValue returns the field of struct value v at index. For marshaling
 // (alloc false) it reports false at a nil embedded pointer; for
-// unmarshaling it allocates one.
+// unmarshaling it allocates one or reports false if it cannot be set.
 func fieldValue(v addressableValue, index []int, alloc bool) (addressableValue, bool) {
 	if len(index) == 1 {
 		return addressableValue{v.Field(index[0]), v.forcedAddr}, true
@@ -445,7 +468,7 @@ func fieldValue(v addressableValue, index []int, alloc bool) (addressableValue, 
 	for i, x := range index {
 		if i > 0 && v.Kind() == reflect.Pointer {
 			if v.IsNil() {
-				if !alloc {
+				if !alloc || !v.CanSet() {
 					return addressableValue{}, false
 				}
 				v.Set(reflect.New(v.Type().Elem()))

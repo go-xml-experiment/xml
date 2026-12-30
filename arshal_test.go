@@ -502,3 +502,69 @@ func TestRecursiveTypes(t *testing.T) {
 		t.Errorf("round trip of %s:\ngot  %+v\nwant %+v", b, out, in)
 	}
 }
+
+func TestSliceImplicitXMLName(t *testing.T) {
+	type item struct {
+		XMLName struct{} `xml:"urn:x item"`
+		V       string   `xml:",chardata"`
+	}
+	type list struct{ Items []*item }
+	in := list{[]*item{{V: "yes"}}}
+	b, err := Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got list
+	if err := Unmarshal(b, &got); err != nil || !reflect.DeepEqual(got, in) {
+		t.Fatalf("%s: %+v, %v", b, got, err)
+	}
+}
+
+func TestUnexportedEmbeddedPointer(t *testing.T) {
+	type hidden struct{ V string }
+	type outer struct{ *hidden }
+	data := []byte("<outer><V>ok</V></outer>")
+	var v outer
+	var se *SemanticError
+	if err := Unmarshal(data, &v); !errors.As(err, &se) {
+		t.Fatalf("want SemanticError, got %v", err)
+	}
+	v.hidden = new(hidden)
+	if err := Unmarshal(data, &v); err != nil || v.V != "ok" {
+		t.Fatalf("initialized pointer: %q, %v", v.V, err)
+	}
+}
+
+func TestByteArrayOverflow(t *testing.T) {
+	a := [2]byte{'o', 'k'}
+	if err := Unmarshal([]byte("<a>한</a>"), &a); err == nil || string(a[:]) != "ok" {
+		t.Fatalf("overflow: %q, %v", a, err)
+	}
+	if err := Unmarshal([]byte("<a>a</a>"), &a); err != nil || a != [2]byte{'a', 0} {
+		t.Fatalf("short: %q, %v", a, err)
+	}
+}
+
+func TestInnerXMLDuringCapture(t *testing.T) {
+	type raw []byte
+	type child struct {
+		B *raw `xml:",innerxml"`
+	}
+	var v struct {
+		B     raw   `xml:",innerxml"`
+		Child child `xml:"c"`
+	}
+	const doc = "<a><c>ok</c></a>"
+	d := xmltext.NewDecoder(strings.NewReader(doc))
+	d.StartCapture()
+	defer d.StopCapture()
+	if err := UnmarshalDecode(d, &v); err != nil {
+		t.Fatal(err)
+	}
+	if string(v.B) != "<c>ok</c>" || v.Child.B == nil || string(*v.Child.B) != "ok" {
+		t.Fatalf("innerxml: %+v", v)
+	}
+	if got := string(d.Captured(0, d.CaptureLen())); got != doc {
+		t.Fatalf("capture: %q", got)
+	}
+}

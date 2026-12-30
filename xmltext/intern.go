@@ -9,7 +9,7 @@ import (
 	"math/bits"
 )
 
-// This is a copy of encoding/json/v2/intern.go.
+// This is adapted from encoding/json/v2/intern.go.
 
 type stringCache = [256]string // 256*unsafe.Sizeof(string("")) => 4KiB
 
@@ -29,7 +29,7 @@ func makeString(c *stringCache, b []byte) string {
 	// This ensures hashing a string is a constant time operation.
 	var h uint32
 	switch {
-	case len(b) >= 8:
+	case len(b) > 8:
 		lo := binary.LittleEndian.Uint64(b[:8])
 		hi := binary.LittleEndian.Uint64(b[len(b)-8:])
 		h = hash64(uint32(lo), uint32(lo>>32)) ^ hash64(uint32(hi), uint32(hi>>32))
@@ -55,14 +55,7 @@ func makeString(c *stringCache, b []byte) string {
 
 // hash64 returns the hash of two uint32s as a single uint32.
 func hash64(lo, hi uint32) uint32 {
-	// If avalanche=true, this is identical to XXH32 hash on an 8B string:
-	//	var b [8]byte
-	//	binary.LittleEndian.PutUint32(b[:4], lo)
-	//	binary.LittleEndian.PutUint32(b[4:], hi)
-	//	return xxhash.Sum32(b[:])
 	const (
-		prime1 = 0x9e3779b1
-		prime2 = 0x85ebca77
 		prime3 = 0xc2b2ae3d
 		prime4 = 0x27d4eb2f
 		prime5 = 0x165667b1
@@ -72,16 +65,5 @@ func hash64(lo, hi uint32) uint32 {
 	h = bits.RotateLeft32(h, 17) * prime4
 	h += hi * prime3
 	h = bits.RotateLeft32(h, 17) * prime4
-	// Skip final mix (avalanche) step of XXH32 for performance reasons.
-	// Empirical testing shows that the improvements in unbiased distribution
-	// do not outweigh the extra cost in computational complexity.
-	const avalanche = false
-	if avalanche {
-		h ^= h >> 15
-		h *= prime2
-		h ^= h >> 13
-		h *= prime3
-		h ^= h >> 16
-	}
 	return h
 }
