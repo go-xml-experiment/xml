@@ -297,6 +297,11 @@ func parseField(t reflect.Type, f *reflect.StructField, legacy bool) (*field, er
 			return nil, fmt.Errorf("xml: innerxml field %s.%s must hold a string or byte slice", t, f.Name)
 		}
 	}
+	if !legacy && fi.flags&fMode == fAny|fAttr {
+		if !isAttrType(f.Type) && !(f.Type.Kind() == reflect.Slice && isAttrType(f.Type.Elem())) {
+			return nil, fmt.Errorf("xml: any,attr field %s.%s must hold an attribute or slice of attributes", t, f.Name)
+		}
+	}
 	if fi.name.Space != "" && tag == "" {
 		return nil, fmt.Errorf("xml: namespace without name in field %s of type %s: %q", f.Name, t, f.Tag.Get("xml"))
 	}

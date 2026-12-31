@@ -948,3 +948,16 @@ func TestSkipAfterElementText(t *testing.T) {
 		t.Errorf("attribute: %v", err)
 	}
 }
+
+func TestInvalidAnyAttr(t *testing.T) {
+	type invalid struct {
+		Extra []string `xml:",any,attr"`
+	}
+	var v invalid
+	_, err := Marshal(v)
+	for _, err := range []error{err, Unmarshal([]byte(`<invalid x="1"/>`), &v)} {
+		if err == nil || !strings.Contains(err.Error(), "invalid.Extra") {
+			t.Errorf("got %v, want invalid.Extra error", err)
+		}
+	}
+}
