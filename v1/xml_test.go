@@ -845,35 +845,6 @@ func TestIsInCharacterRange(t *testing.T) {
 	}
 }
 
-var procInstTests = []struct {
-	input  string
-	expect [2]string
-}{
-	{`version="1.0" encoding="utf-8"`, [2]string{"1.0", "utf-8"}},
-	{`version="1.0" encoding='utf-8'`, [2]string{"1.0", "utf-8"}},
-	{`version="1.0" encoding='utf-8' `, [2]string{"1.0", "utf-8"}},
-	{`version="1.0" encoding=utf-8`, [2]string{"1.0", ""}},
-	{`encoding="FOO" `, [2]string{"", "FOO"}},
-	{`version=2.0 version="1.0" encoding=utf-7 encoding='utf-8'`, [2]string{"1.0", "utf-8"}},
-	{`version= encoding=`, [2]string{"", ""}},
-	{`encoding="version=1.0"`, [2]string{"", "version=1.0"}},
-	{``, [2]string{"", ""}},
-	// TODO: what's the right approach to handle these nested cases?
-	{`encoding="version='1.0'"`, [2]string{"1.0", "version='1.0'"}},
-	{`version="encoding='utf-8'"`, [2]string{"encoding='utf-8'", "utf-8"}},
-}
-
-func TestProcInstEncoding(t *testing.T) {
-	for _, test := range procInstTests {
-		if got := procInst("version", test.input); got != test.expect[0] {
-			t.Errorf("procInst(version, %q) = %q; want %q", test.input, got, test.expect[0])
-		}
-		if got := procInst("encoding", test.input); got != test.expect[1] {
-			t.Errorf("procInst(encoding, %q) = %q; want %q", test.input, got, test.expect[1])
-		}
-	}
-}
-
 // Ensure that directives with comments include the complete
 // text of any nested directives.
 

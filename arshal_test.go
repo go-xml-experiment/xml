@@ -821,3 +821,88 @@ func TestLeafText(t *testing.T) {
 		t.Fatalf("bad end tag: %q, %v", got, err)
 	}
 }
+
+func TestJoinedRepresentations(t *testing.T) {
+	type value struct{ S string }
+	type doc struct {
+		A value `xml:"a,attr"`
+		B value `xml:"b"`
+	}
+	m := JoinMarshalers(
+		MarshalToFunc(func(*xmltext.Encoder, value) error { return SkipFunc }),
+		MarshalFunc(func(value) ([]byte, error) { return nil, SkipFunc }),
+		MarshalFunc(func(v value) ([]byte, error) { return []byte(v.S), nil }),
+	)
+	u := JoinUnmarshalers(
+		UnmarshalFromFunc(func(*xmltext.Decoder, xmltext.Token, *value) error { return SkipFunc }),
+		UnmarshalFunc(func([]byte, *value) error { return SkipFunc }),
+		UnmarshalFunc(func(b []byte, v *value) error { v.S = string(b); return nil }),
+	)
+	want := doc{value{"one"}, value{"two"}}
+	roundtrip(t, want, `<doc a="one"><b>two</b></doc>`, WithMarshalers(m), WithUnmarshalers(u))
+
+	type list struct{ Item []int }
+	skip := MarshalFunc(func([]int) ([]byte, error) { return nil, SkipFunc })
+	roundtrip(t, list{[]int{1, 2}}, `<list><Item>1</Item><Item>2</Item></list>`, WithMarshalers(skip))
+}
+
+func TestEmbeddedXMLName(t *testing.T) {
+	type Base struct {
+		XMLName struct{} `xml:"item"`
+	}
+	type Item struct {
+		Base
+		Value string
+		Next  *Item `xml:",omitempty"`
+	}
+	type Box struct{ Item Item }
+	want := Box{Item: Item{Value: "ok"}}
+	roundtrip(t, want, `<Box><item><Value>ok</Value></item></Box>`)
+	type Other struct {
+		XMLName struct{} `xml:"other"`
+	}
+	type Both struct {
+		Base
+		Other
+		Value string
+	}
+	type Pair struct{ Both Both }
+	roundtrip(t, Pair{Both{Value: "ok"}}, `<Pair><item><Value>ok</Value></item></Pair>`)
+}
+
+func TestBufferReuse(t *testing.T) {
+	var buf bytes.Buffer
+	for _, want := range []string{"one", "two"} {
+		buf.WriteString("<x>" + want + "</x>")
+		var got string
+		if err := UnmarshalRead(&buf, &got); err != nil || got != want || buf.Len() != 0 {
+			t.Fatalf("got %q, %v, remaining %q", got, err, buf.String())
+		}
+	}
+}
+
+func TestDecodeEntityScope(t *testing.T) {
+	d := xmltext.NewDecoder(strings.NewReader("<a>&x;&y;</a><b>&x;</b>"), xmltext.AllowFragments(true), xmltext.WithEntities(map[string]string{"x": "old"}))
+	var got string
+	if err := UnmarshalDecode(d, &got, xmltext.WithEntities(map[string]string{"x": "new"}), xmltext.AllowUnknownEntities(true)); err != nil || got != "new&y;" {
+		t.Fatalf("override: %q, %v", got, err)
+	}
+	if err := UnmarshalDecode(d, &got); err != nil || got != "old" {
+		t.Fatalf("restore: %q, %v", got, err)
+	}
+}
+
+func TestEncodeIndentScope(t *testing.T) {
+	type doc struct{ N int }
+	var b bytes.Buffer
+	e := xmltext.NewEncoder(&b, xmltext.AllowFragments(true))
+	if err := MarshalEncode(e, doc{1}, xmltext.WithIndent("", "  ")); err != nil {
+		t.Fatal(err)
+	}
+	if err := MarshalEncode(e, doc{2}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Close(); err != nil || b.String() != "<doc>\n  <N>1</N>\n</doc><doc><N>2</N></doc>" {
+		t.Fatalf("%q, %v", b.String(), err)
+	}
+}

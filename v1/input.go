@@ -188,17 +188,16 @@ func (s *bufferSource) reader() io.Reader { return s }
 func (s *bufferSource) bytes() []byte     { return nil }
 
 // Len is the number of bytes Read has yet to return; xmltext uses it to size its buffer.
-func (s *bufferSource) Len() int { return s.buf.Len() - s.ahead }
+func (s *bufferSource) Len() int { return max(0, s.buf.Len()-s.ahead) }
 
 func (s *bufferSource) Read(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
 	}
-	rest := s.buf.Bytes()[s.ahead:]
-	if len(rest) == 0 {
+	if s.ahead >= s.buf.Len() {
 		return 0, io.EOF
 	}
-	n := copy(p, rest)
+	n := copy(p, s.buf.Bytes()[s.ahead:])
 	s.ahead += n
 	return n, nil
 }

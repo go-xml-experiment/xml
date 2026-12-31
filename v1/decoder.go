@@ -5,7 +5,6 @@
 package xml
 
 import (
-	"bytes"
 	"fmt"
 	"io"
 	"strings"
@@ -286,8 +285,6 @@ func (d *Decoder) stopSaved() {
 		d.xd.StopCapture()
 	}
 }
-
-var _ = bytes.NewReader
 
 var stringCachePool = sync.Pool{New: func() any { return new([256]string) }}
 

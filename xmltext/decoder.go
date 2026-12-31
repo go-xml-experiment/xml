@@ -179,7 +179,6 @@ type Decoder struct {
 	expSet      map[string]string // expanded attribute names of a tag with many prefixed attributes
 	defaultNS   string
 	rootSeen    bool
-	sawEOF      bool
 	err         error
 	deferredErr error
 	rare        bool // err, deferredErr or charsetPending may be set; keeps ReadToken's common path to one test
@@ -208,7 +207,7 @@ type Decoder struct {
 const ownNamesAfter = 128
 
 // NewDecoder returns a Decoder reading from r. A *bytes.Buffer is decoded in
-// place without copying; its contents must not change while decoding.
+// place and consumed as tokens are read. The caller must not modify it while decoding.
 func NewDecoder(r io.Reader, opts ...Options) *Decoder {
 	d := new(Decoder)
 	d.Reset(r, opts...)
@@ -229,6 +228,7 @@ func NewDecoderBytes(b []byte, opts ...Options) *Decoder {
 func (d *Decoder) Reset(r io.Reader, opts ...Options) {
 	if bb, ok := r.(*bytes.Buffer); ok {
 		d.ResetBytes(bb.Bytes(), opts...)
+		d.r = bb
 		return
 	}
 	d.reset(opts)
@@ -284,13 +284,18 @@ func (d *Decoder) reset(opts []Options) {
 		d.frags = d.perm
 	}
 	d.maxAttrs = attributeLimit(o.MaxAttributes)
-	d.refMax = 66 // 64-byte names, '&' and ';'
-	for name := range o.Entities {
-		d.refMax = max(d.refMax, len(name)+2)
-	}
+	d.setEntities(o.Entities)
 	d.unknownOK = o.AllowUnknownEntit
 	if o.Set&xmlopts.HasAllowUnknownEntities == 0 {
 		d.unknownOK = d.loose
+	}
+}
+
+func (d *Decoder) setEntities(m map[string]string) {
+	d.opts.Entities = m
+	d.refMax = 66 // 64-byte names, '&' and ';'
+	for name := range m {
+		d.refMax = max(d.refMax, len(name)+2)
 	}
 }
 
@@ -599,6 +604,21 @@ func (d *Decoder) popTop() {
 // ReadToken returns the next token. At end of input it returns an EOF token
 // and io.EOF. After an error, every later call returns that error.
 func (d *Decoder) ReadToken() (Token, error) {
+	tok, err := d.readToken()
+	if bb, ok := d.r.(*bytes.Buffer); ok && !d.ownBuf {
+		// A charset converter takes ownership of the remaining input.
+		unread := len(d.buf) - d.pos
+		if d.charsetPending != nil {
+			unread = 0
+		}
+		if n := bb.Len() - unread; n > 0 {
+			bb.Next(n)
+		}
+	}
+	return tok, err
+}
+
+func (d *Decoder) readToken() (Token, error) {
 	if d.rare {
 		if d.err != nil {
 			return Token{}, d.err

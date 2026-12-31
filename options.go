@@ -10,9 +10,11 @@ import (
 )
 
 // Options configure [Marshal], [MarshalWrite], [MarshalEncode], [Unmarshal],
-// [UnmarshalRead] and [UnmarshalDecode]. The options of
-// [github.com/go-xml-experiment/xml/xmltext] may be passed too and configure the underlying
-// Encoder or Decoder. Later options override earlier ones.
+// [UnmarshalRead] and [UnmarshalDecode]. Later options override earlier ones.
+// Options from [github.com/go-xml-experiment/xml/xmltext] configure newly
+// created encoders and decoders. For existing streams, only the overrides
+// listed on [MarshalEncode] and [UnmarshalDecode] apply. Set other options,
+// such as MaxTokenSize and AllowFragments, when creating the stream.
 type Options = xmlopts.Option
 
 // JoinOptions coalesces srcs into a single Options value.

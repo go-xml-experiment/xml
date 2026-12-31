@@ -4,10 +4,6 @@
 
 package xmltext
 
-import "unicode/utf8"
-
-func utf8Append(dst []byte, r rune) []byte { return utf8.AppendRune(dst, r) }
-
 // Token is a view of the decoder's current token. It is a small value; its
 // accessors read decoder state, so it is invalidated by the next Decoder
 // call. Use Clone for a copy that outlives the view.

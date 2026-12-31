@@ -242,3 +242,11 @@ func TestPredefinedEntityEdges(t *testing.T) {
 		}
 	}
 }
+
+func TestBufferOffset(t *testing.T) {
+	b := bytes.NewBufferString("<a/><b/>")
+	d := NewDecoder(b, AllowFragments(true))
+	if err := d.SkipElement(); err != nil || b.String() != "<b/>" {
+		t.Fatalf("remaining %q, %v", b.String(), err)
+	}
+}

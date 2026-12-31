@@ -116,6 +116,9 @@ func makeMethodArshaler(fncs *arshaler, t reflect.Type) *arshaler {
 				return newUnmarshalError(us, xmltext.Name{}, t, errNoDecoder)
 			}
 			defer export.GuardDecoder(us.dec)()
+			prev := us.elemSpace
+			us.elemSpace = us.name().Space
+			defer func() { us.elemSpace = prev }()
 			depth := us.src.Depth()
 			if err := m.UnmarshalXMLFrom(us.dec, us.tsrc.tok); err != nil {
 				return newUnmarshalError(us, xmltext.Name{}, t, err)

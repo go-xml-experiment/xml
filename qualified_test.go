@@ -211,3 +211,45 @@ func TestQualifiedNestedOptions(t *testing.T) {
 		t.Errorf("Unmarshal: %+v, %v", got, err)
 	}
 }
+
+func TestParentNamespace(t *testing.T) {
+	type doc struct {
+		A string `xml:"p>x"`
+		B string `xml:"urn:one p"`
+	}
+	roundtrip(t, doc{"one", "two"}, "")
+	type root struct {
+		XMLName struct{} `xml:"urn:one root,qualified"`
+		Doc     doc
+	}
+	if _, err := Marshal(root{}); err == nil {
+		t.Fatal("accepted ambiguous qualified path")
+	}
+}
+
+type qBox struct {
+	Child struct {
+		XMLName struct{} `xml:"child"`
+		Leaf    string
+	}
+}
+
+func (b *qBox) UnmarshalXMLFrom(d *xmltext.Decoder, _ xmltext.Token) error {
+	if err := UnmarshalDecode(d, &b.Child); err != nil {
+		return err
+	}
+	_, err := d.ReadToken()
+	return err
+}
+
+func TestQualifiedCustomChild(t *testing.T) {
+	type doc struct {
+		XMLName struct{} `xml:"urn:n root,qualified"`
+		Box     qBox     `xml:"urn:other box"`
+	}
+	var want doc
+	want.Box.Child.Leaf = "ok"
+	fn := UnmarshalFromFunc(func(d *xmltext.Decoder, tok xmltext.Token, b *qBox) error { return b.UnmarshalXMLFrom(d, tok) })
+	roundtrip(t, want, "")
+	roundtrip(t, want, "", WithUnmarshalers(fn))
+}

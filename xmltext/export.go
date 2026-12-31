@@ -75,14 +75,14 @@ func (export) StartToken(d *Decoder) Token { return Token{d: d, kind: StartEleme
 // of a qualified struct, whose unqualified children share their namespace,
 // so that they need no xmlns="".
 func (export) PreferDefaultNamespace(e *Encoder) {
-	if e.inStart && !e.eager {
+	if e.inStart {
 		e.tdefNS = true
 	}
 }
 
 // PendingAttrs reports attributes not yet counted by OutputOffset.
 func (export) PendingAttrs(e *Encoder) bool {
-	return e.inStart && !e.eager && len(e.tattrs) != 0
+	return e.inStart && len(e.tattrs) != 0
 }
 
 // Capturing reports whether d has a capture active; see StartCapture.
@@ -133,4 +133,17 @@ func (export) GuardDecoder(d *Decoder) func() {
 	old := d.guardAt
 	d.guardAt = len(d.stack)
 	return func() { d.guardAt = old }
+}
+
+func (export) Indent(e *Encoder) (string, string) { return e.ipre, e.iunit }
+
+func (export) OverrideEntities(d *Decoder, o xmlopts.Options) func() {
+	m, limit, unknown := d.opts.Entities, d.refMax, d.unknownOK
+	if o.Set&xmlopts.HasEntities != 0 {
+		d.setEntities(o.Entities)
+	}
+	if o.Set&xmlopts.HasAllowUnknownEntities != 0 {
+		d.unknownOK = o.AllowUnknownEntit
+	}
+	return func() { d.opts.Entities, d.refMax, d.unknownOK = m, limit, unknown }
 }

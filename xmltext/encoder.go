@@ -62,19 +62,15 @@ type Encoder struct {
 	inStart bool
 	tname   Name
 	tattrs  []encAttr
-	tspaced bool     // a pending attribute has a namespace (or is a declaration)
-	tdefNS  bool     // put the pending element in the default namespace if free; see export.go
-	eager   bool     // the pending start tag is already in buf (no namespace involved yet)
-	akeys   []encKey // attributes of an eagerly written tag
-	akSetOn bool
+	tspaced bool       // a pending attribute has a namespace (or is a declaration)
+	tdefNS  bool       // put the pending element in the default namespace if free; see export.go
 	nameOK  [16]string // recently validated names (compared by address and length)
 	pbuf    []byte     // escaped attribute values of the pending tag
-	attrSet map[encKey]struct{}
+	attrSet map[Name]struct{}
 
 	stack  []encFrame
 	arena  []byte // written qnames of the open elements
-	rooted bool   // a root element has been started
-	rootOK bool   // ... and closed (only with a single-root profile)
+	rootOK bool   // a root element has been closed (only with a single-root profile)
 
 	// carry for "]]>" detection across Text calls
 	rb    int
@@ -86,10 +82,10 @@ type Encoder struct {
 	cdTail int
 
 	// namespaces (v2)
-	binds   []nsBind
-	pmap    map[string]int32 // prefix -> innermost binding; built when binds > encNSMin
-	umap    map[string]int32 // URI -> newest binding of it that is not shadowed
-	eused   strSet           // prefixes of the eager tag's attributes (to refuse a later redeclaration)
+	binds []nsBind
+	pmap  map[string]int32 // prefix -> innermost binding; built when binds > encNSMin
+	umap  map[string]int32 // URI -> newest binding of it that is not shadowed
+
 	defNS   string
 	defSave []string // outer default namespaces of the open elements that changed it
 	seq     int
@@ -106,8 +102,6 @@ type Encoder struct {
 	lputNL     bool
 }
 
-type encKey struct{ space, local string }
-
 type encAttr struct {
 	name   Name
 	vs, ve int
@@ -115,7 +109,7 @@ type encAttr struct {
 }
 
 type encFrame struct {
-	name       string // local name of an element whose start tag was written eagerly
+	name       string // local name of an element whose start tag was written without a prefix
 	qOff, qLen int32
 	nsMark     int32
 	prefMark   int32
@@ -161,7 +155,7 @@ func (e *Encoder) Reset(w io.Writer, opts ...Options) {
 		binds:    e.binds[:0],
 		autos:    e.autos[:0],
 		prefixes: e.prefixes[:0],
-		akeys:    e.akeys[:0],
+
 		user:     e.user,
 		attrSet:  e.attrSet,
 		limit:    4096,
@@ -257,7 +251,7 @@ func (e *Encoder) Flush() error {
 	return e.flushBuf()
 }
 
-// Close reports unclosed elements and flushes. It does not close the
+// Close reports unclosed elements or a missing root and flushes. It does not close the
 // io.Writer. Later writes fail with "use of closed Encoder".
 func (e *Encoder) Close() error {
 	if e.closed {
@@ -288,6 +282,9 @@ func (e *Encoder) Close() error {
 			name = e.tname.Local
 		}
 		return fmt.Errorf("unclosed tag <%s>", name)
+	}
+	if e.err == nil && !e.legacy && !e.frags && !e.rootOK {
+		return e.failf("no root element")
 	}
 	return e.err
 }
@@ -359,7 +356,7 @@ func (e *Encoder) BeginElement(name Name) error {
 		e.endCData()
 	}
 	if e.inStart {
-		if err := e.finishStart(false); err != nil {
+		if err := e.flushStart(false); err != nil {
 			return err
 		}
 	}
@@ -376,26 +373,8 @@ func (e *Encoder) BeginElement(name Name) error {
 	if len(e.stack) >= e.maxDepth {
 		return e.failf("exceeded max depth")
 	}
-	e.rooted = true
+
 	e.inStart = true
-	if !e.legacy && name.Space == "" && e.defNS == "" {
-		// No namespace is involved: write the tag name now and the attributes as they come.
-		var parent *encFrame
-		if n := len(e.stack); n > 0 {
-			parent = &e.stack[n-1]
-			parent.flags |= fChild
-		}
-		e.indentOpen(len(e.stack), parent)
-		e.buf = append(e.buf, '<')
-		e.buf = appendShortString(e.buf, name.Local)
-		e.eager = true
-		e.akeys = e.akeys[:0]
-		e.akSetOn = false
-		e.eused.reset()
-		e.stack = append(e.stack, encFrame{name: name.Local, qOff: int32(len(e.arena)), nsMark: int32(len(e.binds)), prefMark: int32(len(e.prefixes)), seqMark: int32(e.seq)})
-		return nil
-	}
-	e.eager = false
 	e.tname = name
 	e.tattrs = e.tattrs[:0]
 	e.pbuf = e.pbuf[:0]
@@ -443,8 +422,13 @@ func (e *Encoder) attr(name Name, value []byte, rawStr string, haveStr bool) err
 	if !e.legacy && name.Space == "" && name.Local == "xmlns" {
 		return e.failf("attribute xmlns must be a namespace declaration: use Name{Space: XMLNSNamespace, Local: \"xmlns\"} (XMLNSNamespace is %q)", XMLNSNamespace)
 	}
-	if e.eager {
-		return e.eagerAttr(name, value)
+	if !e.legacy {
+		if isDeclName(name) && name.Local == "xmlns" && len(value) != 0 && e.tname.Space == "" {
+			return e.failf("element <%s> has no namespace and cannot declare the default namespace %q", e.tname.Local, value)
+		}
+		if e.duplicateAttr(name) {
+			return e.failf("duplicate attribute %q", name.Local)
+		}
 	}
 	a := encAttr{name: name, vs: len(e.pbuf)}
 	if name.Space != "" {
@@ -468,6 +452,13 @@ func (e *Encoder) attr(name Name, value []byte, rawStr string, haveStr bool) err
 		} else {
 			a.raw = string(value)
 		}
+		prefix := name.Local
+		if prefix == "xmlns" {
+			prefix = ""
+		}
+		if msg := badDecl(prefix, a.raw); msg != "" {
+			return e.failf("%s", msg)
+		}
 	}
 	e.tattrs = append(e.tattrs, a)
 	return nil
@@ -475,166 +466,29 @@ func (e *Encoder) attr(name Name, value []byte, rawStr string, haveStr bool) err
 
 const encAttrSetMin = 32
 
-// addAttrKey records an attribute of the eagerly written tag and reports
-// whether the same (namespace, name) was already there.
-func (e *Encoder) addAttrKey(k encKey) bool {
-	if !e.akSetOn {
-		for i := range e.akeys {
-			if e.akeys[i] == k {
+// Use the pending attributes directly until a tag warrants a map.
+func (e *Encoder) duplicateAttr(name Name) bool {
+	if len(e.tattrs) < encAttrSetMin {
+		for i := range e.tattrs {
+			if e.tattrs[i].name == name {
 				return true
 			}
 		}
-	} else if _, dup := e.attrSet[k]; dup {
-		return true
+		return false
 	}
-	e.insertAttrKey(k)
-	return false
-}
-
-// insertAttrKey records a key known not to be there yet.
-func (e *Encoder) insertAttrKey(k encKey) {
-	e.akeys = append(e.akeys, k)
-	if e.akSetOn {
-		e.attrSet[k] = struct{}{}
-		return
-	}
-	if len(e.akeys) >= encAttrSetMin {
+	if len(e.tattrs) == encAttrSetMin {
 		if e.attrSet == nil {
-			e.attrSet = make(map[encKey]struct{}, 2*encAttrSetMin)
+			e.attrSet = make(map[Name]struct{}, 2*encAttrSetMin)
 		} else {
 			clear(e.attrSet)
 		}
-		for _, x := range e.akeys {
-			e.attrSet[x] = struct{}{}
+		for i := range e.tattrs {
+			e.attrSet[e.tattrs[i].name] = struct{}{}
 		}
-		e.akSetOn = true
 	}
-}
-
-// eagerAttr writes an attribute of a start tag whose name is already in buf.
-func (e *Encoder) eagerAttr(name Name, value []byte) error {
-	if name.Space == "" {
-		if e.addAttrKey(encKey{"", name.Local}) {
-			return e.failf("duplicate attribute %q", name.Local)
-		}
-		e.buf = append(e.buf, ' ')
-		e.buf = appendShortString(e.buf, name.Local)
-		e.buf = append(e.buf, '=', '"')
-		var err error
-		e.buf, err = e.escapeInto(e.buf, value, escAttr, 0)
-		if err != nil {
-			return e.fail(err)
-		}
-		e.buf = append(e.buf, '"')
-		return nil
-	}
-	return e.eagerNSAttr(name, value)
-}
-
-// eagerNSAttr handles declarations and namespaced attributes of an eagerly
-// written tag; the declarations the encoder generates are written just before
-// the attribute that needs them.
-func (e *Encoder) eagerNSAttr(name Name, value []byte) error {
-	if e.addAttrKey(encKey{name.Space, name.Local}) {
-		return e.failf("duplicate attribute %q", name.Local)
-	}
-	var err error
-	switch {
-	case name.Space == XMLNSNamespace && name.Local == "xmlns":
-		if len(value) != 0 {
-			f := e.stack[len(e.stack)-1]
-			return e.failf("element <%s> has no namespace and cannot declare the default namespace %q", f.name, value)
-		}
-		e.buf = append(e.buf, " xmlns=\"\""...)
-	case name.Space == XMLNSNamespace:
-		p, uri := name.Local, string(value)
-		if msg := badDecl(p, uri); msg != "" {
-			return e.failf("%s", msg)
-		}
-		if e.eused.has(p) {
-			if old, ok := e.uriOf(p); !ok || old != uri {
-				return e.failf("xmlns:%s is declared after an attribute of this element already used the prefix", p)
-			}
-		}
-		e.addBind(p, uri)
-		e.buf = append(e.buf, " xmlns:"...)
-		e.buf = append(e.buf, p...)
-		e.buf = append(e.buf, '=', '"')
-		if e.buf, err = e.escapeInto(e.buf, value, escNS, 0); err != nil {
-			return e.fail(err)
-		}
-		e.buf = append(e.buf, '"')
-	default:
-		e.autos = e.autos[:0]
-		prefix := e.prefixFor(name.Space)
-		if len(e.autos) == 0 && prefix != "xml" {
-			e.eused.add(prefix)
-		}
-		for _, d := range e.autos {
-			e.insertAttrKey(encKey{XMLNSNamespace, d.prefix}) // a later explicit declaration of it is a duplicate
-			e.buf = append(e.buf, " xmlns:"...)
-			e.buf = append(e.buf, d.prefix...)
-			e.buf = append(e.buf, '=', '"')
-			if e.buf, err = e.escapeInto(e.buf, unsafeBytes(d.uri), escNS, 0); err != nil {
-				return e.fail(err)
-			}
-			e.buf = append(e.buf, '"')
-		}
-		e.buf = append(e.buf, ' ')
-		e.buf = append(e.buf, prefix...)
-		e.buf = append(e.buf, ':')
-		e.buf = append(e.buf, name.Local...)
-		e.buf = append(e.buf, '=', '"')
-		if e.buf, err = e.escapeInto(e.buf, value, escAttr, 0); err != nil {
-			return e.fail(err)
-		}
-		e.buf = append(e.buf, '"')
-	}
-	return nil
-}
-
-// finishStart ends the pending start tag, as "/>" when selfClose.
-func (e *Encoder) finishStart(selfClose bool) error {
-	if !e.eager {
-		return e.flushStart(selfClose)
-	}
-	e.inStart = false
-	e.eager = false
-	if selfClose {
-		e.buf = append(e.buf, '/', '>')
-	} else {
-		e.buf = append(e.buf, '>')
-	}
-	return e.maybeFlush()
-}
-
-// duplicateAttrs reports a duplicate attribute (same namespace and local name)
-// or declaration among the pending attributes.
-func (e *Encoder) duplicateAttrs() (string, bool) {
-	a := e.tattrs
-	if len(a) < encAttrSetMin {
-		for i := 1; i < len(a); i++ {
-			for j := 0; j < i; j++ {
-				if a[i].name == a[j].name {
-					return a[i].name.Local, true
-				}
-			}
-		}
-		return "", false
-	}
-	if e.attrSet == nil {
-		e.attrSet = make(map[encKey]struct{}, len(a))
-	} else {
-		clear(e.attrSet)
-	}
-	for i := range a {
-		k := encKey{a[i].name.Space, a[i].name.Local}
-		if _, dup := e.attrSet[k]; dup {
-			return k.local, true
-		}
-		e.attrSet[k] = struct{}{}
-	}
-	return "", false
+	_, dup := e.attrSet[name]
+	e.attrSet[name] = struct{}{}
+	return dup
 }
 
 // lookupURI returns the prefix bound to uri and not shadowed, if any.
@@ -657,22 +511,6 @@ next:
 			}
 		}
 		return b.prefix, true
-	}
-	return "", false
-}
-
-// uriOf returns the URI the prefix is currently bound to.
-func (e *Encoder) uriOf(p string) (string, bool) {
-	if e.pmap != nil {
-		if i, ok := e.pmap[p]; ok {
-			return e.binds[i].uri, true
-		}
-		return "", false
-	}
-	for i := len(e.binds) - 1; i >= 0; i-- {
-		if e.binds[i].prefix == p {
-			return e.binds[i].uri, true
-		}
 	}
 	return "", false
 }
@@ -775,52 +613,6 @@ func (e *Encoder) truncBinds(mark int) {
 	e.binds = e.binds[:mark]
 }
 
-// strSet is a small set of strings: a list, and a map once it is long.
-type strSet struct {
-	list []string
-	set  map[string]struct{}
-}
-
-const strSetMin = 32
-
-func (s *strSet) reset() {
-	s.list = s.list[:0]
-	if s.set != nil {
-		clear(s.set)
-	}
-}
-
-func (s *strSet) has(x string) bool {
-	if len(s.list) >= strSetMin {
-		_, ok := s.set[x]
-		return ok
-	}
-	for _, y := range s.list {
-		if y == x {
-			return true
-		}
-	}
-	return false
-}
-
-func (s *strSet) add(x string) {
-	if s.has(x) {
-		return
-	}
-	s.list = append(s.list, x)
-	switch {
-	case len(s.list) == strSetMin:
-		if s.set == nil {
-			s.set = make(map[string]struct{}, 2*strSetMin)
-		}
-		for _, y := range s.list {
-			s.set[y] = struct{}{}
-		}
-	case len(s.list) > strSetMin:
-		s.set[x] = struct{}{}
-	}
-}
-
 // prefixFor returns a prefix for uri, generating and recording a declaration
 // when none is in scope.
 func (e *Encoder) prefixFor(uri string) string {
@@ -886,17 +678,11 @@ func (e *Encoder) flushStart(selfClose bool) error {
 }
 
 func (e *Encoder) startV2(f *encFrame, selfClose bool) error {
-	if len(e.tattrs) > 1 {
-		if a, dup := e.duplicateAttrs(); dup {
-			return fmt.Errorf("xmltext: duplicate attribute %q", a)
-		}
-	}
 	if !e.tspaced && e.tname.Space == "" && e.defNS == "" {
 		// no namespaces involved: nothing to resolve or declare
 		name := e.tname.Local
 		f.qOff = int32(len(e.arena))
-		f.qLen = int32(len(name))
-		e.arena = appendShortString(e.arena, name)
+		f.name = name
 		e.buf = append(e.buf, '<')
 		e.buf = appendShortString(e.buf, name)
 		for i := range e.tattrs {
@@ -923,16 +709,10 @@ func (e *Encoder) startV2(f *encFrame, selfClose bool) error {
 			continue
 		}
 		if a.name.Local == "xmlns" { // default namespace
-			if msg := badDecl("", a.raw); msg != "" {
-				return errors.New("xmltext: " + msg)
-			}
 			e.saveDef(f)
 			e.defNS = a.raw
 			declDef = true
 			continue
-		}
-		if msg := badDecl(a.name.Local, a.raw); msg != "" {
-			return errors.New("xmltext: " + msg)
 		}
 		e.addBind(a.name.Local, a.raw)
 	}
@@ -940,9 +720,6 @@ func (e *Encoder) startV2(f *encFrame, selfClose bool) error {
 	var qpre string
 	switch {
 	case name.Space == "":
-		if e.defNS != "" && declDef {
-			return fmt.Errorf("xmltext: element <%s> has no namespace and cannot declare the default namespace %q", name.Local, e.defNS)
-		}
 		if e.defNS != "" {
 			e.autos = append(e.autos, nsBind{}) // xmlns="" so the element stays unqualified
 			e.saveDef(f)
@@ -1054,7 +831,7 @@ func (e *Encoder) EndElement() error {
 		return e.failf("marshaler cannot close its enclosing element")
 	}
 	if e.inStart {
-		if err := e.finishStart(!e.legacy); err != nil {
+		if err := e.flushStart(!e.legacy); err != nil {
 			return err
 		}
 		if !e.legacy {
@@ -1256,7 +1033,7 @@ func (e *Encoder) content() error {
 		e.endCData()
 	}
 	if e.inStart {
-		return e.finishStart(false)
+		return e.flushStart(false)
 	}
 	return nil
 }
@@ -1738,7 +1515,7 @@ func (e *Encoder) CloseStartTag() error {
 		return err
 	}
 	if e.inStart {
-		return e.finishStart(false)
+		return e.flushStart(false)
 	}
 	return nil
 }

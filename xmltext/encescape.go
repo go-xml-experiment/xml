@@ -4,7 +4,10 @@
 
 package xmltext
 
-import "unicode/utf8"
+import (
+	"strconv"
+	"unicode/utf8"
+)
 
 // Escape modes.
 const (
@@ -99,7 +102,7 @@ func (e *Encoder) escapeInto(dst, s []byte, mode int, carry int) ([]byte, error)
 			r, n := utf8.DecodeRune(s[i:])
 			if r == utf8.RuneError && n == 1 || !validXMLRune(r) {
 				if !replace {
-					return dst, errInvalidChar(s, i)
+					return dst, charError{off: i}
 				}
 				dst = append(dst, s[last:i]...)
 				dst = append(dst, "�"...)
@@ -111,7 +114,7 @@ func (e *Encoder) escapeInto(dst, s []byte, mode int, carry int) ([]byte, error)
 			continue
 		case ecCtl:
 			if !replace {
-				return dst, errInvalidChar(s, i)
+				return dst, charError{off: i}
 			}
 			dst = append(dst, s[last:i]...)
 			dst = append(dst, "�"...)
@@ -145,26 +148,9 @@ func bracketsBefore(s []byte, i, carry int) bool {
 }
 
 type charError struct {
-	b   byte
 	off int
 }
 
 func (c charError) Error() string {
-	return "xmltext: invalid UTF-8 or character not allowed in XML at byte " + itoa(c.off)
-}
-
-func errInvalidChar(s []byte, i int) error { return charError{s[i], i} }
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var b [20]byte
-	p := len(b)
-	for n > 0 {
-		p--
-		b[p] = byte('0' + n%10)
-		n /= 10
-	}
-	return string(b[p:])
+	return "xmltext: invalid UTF-8 or character not allowed in XML at byte " + strconv.Itoa(c.off)
 }

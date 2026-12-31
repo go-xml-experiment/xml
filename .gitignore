@@ -2,3 +2,7 @@ bench/out/
 bench/rust/target/
 bench/standalone/results.txt
 .DS_Store
+
+*.tar
+*.tar.gz
+fuzz_stdout.*

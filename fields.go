@@ -147,7 +147,8 @@ func makeStructFields(t reflect.Type, legacy bool) (*structFields, error) {
 			if f.flags&fMode != fElement || f.name.Space == "" {
 				continue
 			}
-			if sf.match(xmltext.Name{Local: f.name.Local}, f.parents) != nil {
+			bare := xmltext.Name{Local: f.name.Local}
+			if sf.match(bare, f.parents) != nil || sf.matchParent(bare, "", f.parents) != nil {
 				if sf.qualifiedConflicts == nil {
 					sf.qualifiedConflicts = make(map[string]string)
 				}
@@ -304,9 +305,9 @@ func parseField(t reflect.Type, f *reflect.StructField, legacy bool) (*field, er
 		return fi, nil
 	}
 	if tag == "" {
-		xn := typeXMLName(typ)
+		xn := typeXMLName(typ, legacy)
 		if xn == nil && !legacy && fi.flags&fMode == fElement {
-			xn = typeXMLName(itemType(typ))
+			xn = typeXMLName(itemType(typ), false)
 		}
 		if xn != nil && (fi.flags&fElement != 0 || legacy) {
 			fi.name = xn.name
@@ -330,9 +331,9 @@ func parseField(t reflect.Type, f *reflect.StructField, legacy bool) (*field, er
 		fi.parents = parents[:len(parents)-1]
 	}
 	if fi.flags&fElement != 0 {
-		xn := typeXMLName(typ)
+		xn := typeXMLName(typ, legacy)
 		if xn == nil && !legacy {
-			xn = typeXMLName(itemType(typ))
+			xn = typeXMLName(itemType(typ), false)
 		}
 		if xn != nil {
 			if xn.name.Local != fi.name.Local {
@@ -404,19 +405,42 @@ func itemType(t reflect.Type) reflect.Type {
 }
 
 // typeXMLName returns the XMLName field of t if it names an element.
-func typeXMLName(t reflect.Type) *field {
+func typeXMLName(t reflect.Type, legacy bool) *field {
 	if t == nil || t.Kind() != reflect.Struct {
 		return nil
 	}
-	f, ok := t.FieldByName(xmlNameField)
-	if !ok || len(f.Index) != 1 {
-		return nil
-	}
-	fi, err := parseField(t, &f, false)
-	if err != nil || fi.name.Local == "" {
+	fi := findXMLName(t, legacy, nil)
+	if fi == nil || fi.name.Local == "" {
 		return nil
 	}
 	return fi
+}
+
+// Follow add's embedding rules without analyzing ordinary fields,
+// which can refer back to the type being built.
+func findXMLName(t reflect.Type, legacy bool, ancestors []reflect.Type) *field {
+	if slices.Contains(ancestors, t) {
+		return nil
+	}
+	if f, ok := t.FieldByName(xmlNameField); ok && len(f.Index) == 1 && (legacy || f.Tag.Get("xml") != "-") {
+		fi, _ := parseField(t, &f, false)
+		return fi
+	}
+	if legacy {
+		return nil
+	}
+	for i := range t.NumField() {
+		f := t.Field(i)
+		if !f.Anonymous || f.Tag.Get("xml") != "" {
+			continue
+		}
+		if et := indirectType(f.Type); et != nil && et.Kind() == reflect.Struct {
+			if fi := findXMLName(et, false, append(ancestors, t)); fi != nil {
+				return fi
+			}
+		}
+	}
+	return nil
 }
 
 // addField adds nf unless it conflicts with a field at a shallower depth,
@@ -430,7 +454,7 @@ outer:
 		if of.flags&fMode != nf.flags&fMode {
 			continue
 		}
-		if of.name.Space != "" && nf.name.Space != "" && of.name.Space != nf.name.Space {
+		if sf.legacy && of.name.Space != "" && nf.name.Space != "" && of.name.Space != nf.name.Space {
 			continue
 		}
 		n := min(len(nf.parents), len(of.parents))
@@ -441,11 +465,11 @@ outer:
 		}
 		switch {
 		case len(of.parents) > len(nf.parents):
-			if of.parents[len(nf.parents)] == nf.name.Local {
+			if (sf.legacy || nf.name.Space == "") && of.parents[len(nf.parents)] == nf.name.Local {
 				conflicts = append(conflicts, i)
 			}
 		case len(of.parents) < len(nf.parents):
-			if nf.parents[len(of.parents)] == of.name.Local {
+			if (sf.legacy || of.name.Space == "") && nf.parents[len(of.parents)] == of.name.Local {
 				conflicts = append(conflicts, i)
 			}
 		default:

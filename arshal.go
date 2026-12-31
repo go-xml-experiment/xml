@@ -183,8 +183,8 @@ func MarshalWrite(out io.Writer, in any, opts ...Options) (err error) {
 // MarshalEncode writes the XML encoding of in to out as one element. Within
 // a [MarshalerTo] method or [MarshalToFunc] function, it writes a child of
 // the element being marshaled, with the options of the enclosing call
-// followed by opts. A MaxDepth override counts all open elements and
-// applies only for this call.
+// followed by opts. Only the xmltext options MaxDepth, WithIndent and
+// ReplaceInvalidCharacters apply for this call. MaxDepth counts all open elements.
 func MarshalEncode(out *xmltext.Encoder, in any, opts ...Options) (err error) {
 	slot := export.EncoderState(out)
 	prev, _ := (*slot).(*marshalState)
@@ -199,6 +199,11 @@ func MarshalEncode(out *xmltext.Encoder, in any, opts ...Options) (err error) {
 	if o.Set&xmlopts.HasMaxDepth != 0 {
 		old := export.SetEncoderMaxDepth(out, o.MaxDepth)
 		defer export.SetEncoderMaxDepth(out, old)
+	}
+	if o.Set&xmlopts.HasIndent != 0 {
+		prefix, unit := export.Indent(out)
+		out.Indent(o.IndentPrefix, o.IndentUnit)
+		defer out.Indent(prefix, unit)
 	}
 	if o.Set&xmlopts.HasReplaceInvalidCharacters != 0 {
 		old := export.SetReplaceInvalidCharacters(out, o.ReplaceInvalidCharacters)
@@ -255,7 +260,8 @@ func UnmarshalRead(in io.Reader, out any, opts ...Options) (err error) {
 // the end of the input. Within an
 // [UnmarshalerFrom] method or [UnmarshalFromFunc] function, it reads a child
 // of the element being unmarshaled, with the options of the enclosing call
-// followed by opts. MaxDepth and MaxAttributes overrides apply only
+// followed by opts. Only the xmltext options MaxDepth, MaxAttributes,
+// RecoverInvalidCharacters, WithEntities and AllowUnknownEntities apply
 // for this call. MaxDepth counts all open elements.
 func UnmarshalDecode(in *xmltext.Decoder, out any, opts ...Options) (err error) {
 	slot := export.DecoderState(in)
@@ -272,6 +278,9 @@ func UnmarshalDecode(in *xmltext.Decoder, out any, opts ...Options) (err error) 
 	if o.Set&xmlopts.HasMaxAttributes != 0 {
 		old := export.SetMaxAttributes(in, o.MaxAttributes)
 		defer export.SetMaxAttributes(in, old)
+	}
+	if o.Set&(xmlopts.HasEntities|xmlopts.HasAllowUnknownEntities) != 0 {
+		defer export.OverrideEntities(in, o)()
 	}
 	if o.Set&xmlopts.HasRecoverInvalidCharacters != 0 {
 		old := export.SetRecoverInvalidCharacters(in, o.RecoverInvalidCharacters)
@@ -414,7 +423,10 @@ func (ms *marshalState) appendTextValue(dst []byte, va addressableValue) ([]byte
 func (ms *marshalState) appendTextWith(dst []byte, va addressableValue, a *arshaler) ([]byte, error) {
 	t := va.Type()
 	if ms.marshalers != nil {
-		if f := ms.marshalers.lookup(t); f != nil && f.text != nil {
+		for _, f := range ms.marshalers.lookup(t) {
+			if f.text == nil {
+				continue
+			}
 			b, err := f.text(ms, dst, va)
 			if err != SkipFunc {
 				return b, err
@@ -451,7 +463,10 @@ func (us *unmarshalState) parseTextValue(b []byte, va addressableValue) error {
 func (us *unmarshalState) parseTextWith(b []byte, va addressableValue, a *arshaler) error {
 	t := va.Type()
 	if us.unmarshalers != nil {
-		if f := us.unmarshalers.lookup(t); f != nil && f.text != nil {
+		for _, f := range us.unmarshalers.lookup(t) {
+			if f.text == nil {
+				continue
+			}
 			if err := f.text(us, b, va); err != SkipFunc {
 				return err
 			}

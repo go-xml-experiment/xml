@@ -92,3 +92,17 @@ func TestReaderPositions(t *testing.T) {
 		}
 	}
 }
+
+func TestBufferShortened(t *testing.T) {
+	b := bytes.NewBufferString("<a>unfinished")
+	d := NewDecoder(b)
+	if _, err := d.Token(); err != nil {
+		t.Fatal(err)
+	}
+	b.Reset()
+	if _, err := d.Token(); err == nil {
+		if _, err = d.Token(); err == nil {
+			t.Fatal("expected truncated input")
+		}
+	}
+}

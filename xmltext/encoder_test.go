@@ -381,9 +381,7 @@ func FuzzEncoderValues(f *testing.F) {
 
 func checkCharsOnly(s string) error { return (&Encoder{}).checkChars([]byte(s)) }
 
-// Elements without a namespace write their tag eagerly; declarations that
-// the encoder generates for namespaced attributes land just before the attribute.
-func TestEncoderEagerTags(t *testing.T) {
+func TestEncoderUnqualifiedTags(t *testing.T) {
 	got := encode(t, nil, func(e *Encoder) error {
 		e.BeginElement(Name{Local: "a"})
 		e.Attr(Name{Local: "x"}, "1")
@@ -396,7 +394,7 @@ func TestEncoderEagerTags(t *testing.T) {
 		e.EndElement()
 		return e.EndElement()
 	})
-	want := `<a x="1" xmlns:ns1="urn:b" ns1:y="2" z="3" ns1:w="4" xmlns:q="urn:q"><b q:k="5"/></a>`
+	want := `<a xmlns:q="urn:q" xmlns:ns1="urn:b" x="1" ns1:y="2" z="3" ns1:w="4"><b q:k="5"/></a>`
 	if got != want {
 		t.Fatalf("\n got %s\nwant %s", got, want)
 	}
@@ -534,5 +532,29 @@ func TestLargeWrites(t *testing.T) {
 		if run(127) != want || run(1) != want {
 			t.Fatal("chunking changed output")
 		}
+	}
+}
+
+func TestPendingNamespace(t *testing.T) {
+	var b bytes.Buffer
+	e := NewEncoder(&b)
+	e.BeginElement(Name{Local: "a"})
+	e.Attr(Name{Local: "x"}, "&")
+	if err := e.Flush(); err != nil || b.Len() != 0 {
+		t.Fatalf("flush: %q, %v", b.String(), err)
+	}
+	e.Attr(Name{Space: "urn:x", Local: "y"}, "1")
+	e.Attr(Name{Space: XMLNSNamespace, Local: "p"}, "urn:x")
+	if err := e.EndElement(); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Close(); err != nil || b.String() != `<a xmlns:p="urn:x" x="&amp;" p:y="1"/>` {
+		t.Fatalf("%q, %v", b.String(), err)
+	}
+	if err := NewEncoder(&b).Close(); err == nil {
+		t.Fatal("accepted empty document")
+	}
+	if err := NewEncoder(&b, AllowFragments(true)).Close(); err != nil {
+		t.Fatal(err)
 	}
 }

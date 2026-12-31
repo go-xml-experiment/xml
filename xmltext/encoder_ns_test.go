@@ -199,23 +199,12 @@ func FuzzEncoderNamespaces(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte) { checkEncoderNamespaces(t, data) })
 }
 
-// The two cases the review found: a declaration written after the encoder
-// generated the same prefix, and an explicit default namespace on an element
-// without a namespace inside a default-namespace parent.
 func TestEncoderRejectsDuplicateDeclarations(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		run  func(e *Encoder) error
 	}{
-		{"eager auto prefix then explicit", func(e *Encoder) error {
-			e.BeginElement(Name{Local: "a"})
-			e.Attr(Name{Space: "urn:x", Local: "y"}, "1")
-			if err := e.Attr(Name{Space: XMLNSNamespace, Local: "ns1"}, "urn:other"); err != nil {
-				return err
-			}
-			return e.EndElement()
-		}},
-		{"eager explicit twice", func(e *Encoder) error {
+		{"explicit twice", func(e *Encoder) error {
 			e.BeginElement(Name{Local: "a"})
 			e.Attr(Name{Space: XMLNSNamespace, Local: "ns1"}, "urn:x")
 			if err := e.Attr(Name{Space: XMLNSNamespace, Local: "ns1"}, "urn:x"); err != nil {
@@ -233,17 +222,7 @@ func TestEncoderRejectsDuplicateDeclarations(t *testing.T) {
 			e.EndElement()
 			return e.EndElement()
 		}},
-		{"eager prefix used then redeclared", func(e *Encoder) error {
-			e.BeginElement(Name{Space: "urn:c", Local: "x"}) // declares ns1
-			e.BeginElement(Name{Local: "x"})
-			e.Attr(Name{Space: "urn:c", Local: "a"}, "1") // written as ns1:a
-			if err := e.Attr(Name{Space: XMLNSNamespace, Local: "ns1"}, "urn:a"); err != nil {
-				return err
-			}
-			e.EndElement()
-			return e.EndElement()
-		}},
-		{"eager default on unqualified element", func(e *Encoder) error {
+		{"default on unqualified element", func(e *Encoder) error {
 			e.BeginElement(Name{Local: "c"})
 			if err := e.Attr(Name{Space: XMLNSNamespace, Local: "xmlns"}, "urn:d"); err != nil {
 				return err
@@ -265,6 +244,22 @@ func TestEncoderRejectsDuplicateDeclarations(t *testing.T) {
 	}
 }
 
+func TestEncoderLatePrefixBinding(t *testing.T) {
+	for _, parent := range []string{"", "urn:c"} {
+		got := encode(t, nil, func(e *Encoder) error {
+			e.BeginElement(Name{Space: parent, Local: "x"})
+			e.BeginElement(Name{Local: "x"})
+			e.Attr(Name{Space: "urn:c", Local: "a"}, "1")
+			e.Attr(Name{Space: XMLNSNamespace, Local: "ns1"}, "urn:a")
+			e.EndElement()
+			return e.EndElement()
+		})
+		if !strings.Contains(got, `<x xmlns:ns1="urn:a" xmlns:ns2="urn:c" ns2:a="1"/>`) {
+			t.Error(got)
+		}
+	}
+}
+
 // Declaring a prefix again with the URI it already has changes nothing.
 func TestEncoderAllowsSameRedeclaration(t *testing.T) {
 	got := encode(t, nil, func(e *Encoder) error {
@@ -275,7 +270,7 @@ func TestEncoderAllowsSameRedeclaration(t *testing.T) {
 		e.EndElement()
 		return e.EndElement()
 	})
-	if want := `<ns1:x xmlns:ns1="urn:c"><x ns1:a="1" xmlns:ns1="urn:c"/></ns1:x>`; got != want {
+	if want := `<ns1:x xmlns:ns1="urn:c"><x xmlns:ns1="urn:c" ns1:a="1"/></ns1:x>`; got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }

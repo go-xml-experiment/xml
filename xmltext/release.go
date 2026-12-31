@@ -114,10 +114,9 @@ func (e *Encoder) Release() (retained int) {
 	e.binds = keepClear(e.binds)
 	e.autos = keepClear(e.autos)
 	e.prefixes = keepClear(e.prefixes)
-	e.akeys = keepClear(e.akeys)
 	e.Reset(nil)
 	e.user = nil
 	e.err = errReleasedEncoder
 	return sizeOf(e.buf) + sizeOf(e.pbuf) + sizeOf(e.arena) + sizeOf(e.tattrs) +
-		sizeOf(e.stack) + sizeOf(e.binds) + sizeOf(e.autos) + sizeOf(e.prefixes) + sizeOf(e.akeys)
+		sizeOf(e.stack) + sizeOf(e.binds) + sizeOf(e.autos) + sizeOf(e.prefixes)
 }

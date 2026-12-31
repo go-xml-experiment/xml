@@ -19,13 +19,13 @@ import (
 // the list take precedence.
 type Marshalers struct {
 	fncs  []*typedMarshaler
-	cache sync.Map // map[reflect.Type]*typedMarshaler, nil if none
+	cache sync.Map // map[reflect.Type]marshalFuncs, nil if none
 }
 
 // Unmarshalers is the unmarshal counterpart of [Marshalers].
 type Unmarshalers struct {
 	fncs  []*typedUnmarshaler
-	cache sync.Map // map[reflect.Type]*typedUnmarshaler, nil if none
+	cache sync.Map // map[reflect.Type]unmarshalFuncs, nil if none
 }
 
 // JoinMarshalers constructs a flattened list of marshal functions.
@@ -64,81 +64,91 @@ type typedUnmarshaler struct {
 	content func(*unmarshalState, addressableValue) error
 }
 
-func (m *Marshalers) lookup(t reflect.Type) *typedMarshaler {
+func (m *Marshalers) lookup(t reflect.Type) marshalFuncs {
 	if v, ok := m.cache.Load(t); ok {
-		return v.(*typedMarshaler)
+		return v.(marshalFuncs)
 	}
-	var found *typedMarshaler
+	var found marshalFuncs
 	for _, f := range m.fncs {
 		if castableTo(t, f.typ) {
-			found = f
-			break
+			found = append(found, f)
 		}
 	}
 	m.cache.Store(t, found)
 	return found
 }
 
-func (u *Unmarshalers) lookup(t reflect.Type) *typedUnmarshaler {
+func (u *Unmarshalers) lookup(t reflect.Type) unmarshalFuncs {
 	if v, ok := u.cache.Load(t); ok {
-		return v.(*typedUnmarshaler)
+		return v.(unmarshalFuncs)
 	}
-	var found *typedUnmarshaler
+	var found unmarshalFuncs
 	for _, f := range u.fncs {
 		if castableTo(t, f.typ) {
-			found = f
-			break
+			found = append(found, f)
 		}
 	}
 	u.cache.Store(t, found)
 	return found
 }
 
-// marshal writes va as an element named name with f, falling back to a
-// if f returns SkipFunc.
-func (f *typedMarshaler) marshal(ms *marshalState, name xmltext.Name, va addressableValue, a *arshaler) error {
+type marshalFuncs []*typedMarshaler
+type unmarshalFuncs []*typedUnmarshaler
+
+func (fs marshalFuncs) marshal(ms *marshalState, name xmltext.Name, va addressableValue, a *arshaler) error {
 	t := va.Type()
-	if f.text != nil {
-		b, err := f.text(ms, ms.buf[:0], va)
-		if err == SkipFunc {
-			return a.marshal(ms, name, va)
-		}
-		ms.buf = b[:0]
-		if err != nil {
-			return newMarshalError(ms, name, t, err)
-		}
-		if name, err = a.nameFor(name, va); err != nil {
-			return newMarshalError(ms, name, t, err)
-		}
-		name = ms.resolve(name)
-		enc := ms.enc
-		if err := enc.BeginElement(name); err != nil {
-			return err
-		}
-		if err := writeText(enc, b); err != nil {
-			return err
-		}
-		return enc.EndElement()
-	}
-	name, err := a.nameFor(name, va)
-	if err != nil {
-		return newMarshalError(ms, name, t, err)
-	}
-	name = ms.resolve(name)
 	enc := ms.enc
-	if err := enc.BeginElement(name); err != nil {
-		return err
-	}
 	prevSpace := ms.elemSpace
 	defer func() { ms.elemSpace = prevSpace }()
-	ms.elemSpace = name.Space
-	depth, off := enc.StackDepth(), enc.OutputOffset()
-	err = f.content(ms, va)
-	if err == SkipFunc {
-		if a.content == nil || enc.StackDepth() != depth || enc.OutputOffset() != off || export.PendingAttrs(enc) {
+	var depth int
+	var off int64
+	var err error
+	for _, f := range fs {
+		var b []byte
+		if f.text != nil {
+			b, err = f.text(ms, ms.buf[:0], va)
+			ms.buf = b[:0]
+			if err == SkipFunc {
+				continue
+			}
+			if err != nil {
+				return newMarshalError(ms, name, t, err)
+			}
+		}
+		// A skipped text function may fall back to zero or more elements.
+		if depth == 0 {
+			name, err = a.nameFor(name, va)
+			if err != nil {
+				return newMarshalError(ms, name, t, err)
+			}
+			name = ms.resolve(name)
+			if err := enc.BeginElement(name); err != nil {
+				return err
+			}
+			ms.elemSpace = name.Space
+			depth, off = enc.StackDepth(), enc.OutputOffset()
+		}
+		if f.text != nil {
+			if err := writeText(enc, b); err != nil {
+				return err
+			}
+			return enc.EndElement()
+		}
+		err = f.content(ms, va)
+		if err != SkipFunc {
+			break
+		}
+		if enc.StackDepth() != depth || enc.OutputOffset() != off || export.PendingAttrs(enc) {
 			return newMarshalError(ms, name, t, errSkipMisplace)
 		}
-		ms.elemSpace = name.Space
+	}
+	if depth == 0 {
+		return a.marshal(ms, name, va)
+	}
+	if err == SkipFunc {
+		if a.content == nil {
+			return newMarshalError(ms, name, t, errSkipMisplace)
+		}
 		err = a.content(ms, va)
 	}
 	if err != nil {
@@ -150,45 +160,39 @@ func (f *typedMarshaler) marshal(ms *marshalState, name xmltext.Name, va address
 	return enc.EndElement()
 }
 
-// unmarshal reads the element started by start into va with f, falling
-// back to a if f returns SkipFunc.
-func (f *typedUnmarshaler) unmarshal(us *unmarshalState, va addressableValue, a *arshaler) error {
+func (fs unmarshalFuncs) unmarshal(us *unmarshalState, va addressableValue, a *arshaler) error {
 	t := va.Type()
-	if f.text != nil {
-		b, err := us.readText()
-		if err != nil {
-			return err
-		}
-		err = f.text(us, b, va)
-		if err == SkipFunc {
-			if a.parseText == nil {
-				err = errSkipMisplace
-			} else {
-				err = a.parseText(us, b, va)
+	src := us.src
+	depth, off := src.Depth(), src.Offset()
+	for _, f := range fs {
+		if f.text != nil {
+			b, err := us.readText()
+			if err != nil {
+				return err
 			}
+			err = us.parseTextWith(b, va, a)
+			us.putBuf(b)
+			if err != nil {
+				return newUnmarshalError(us, xmltext.Name{}, t, err)
+			}
+			return nil
 		}
-		us.putBuf(b)
+		err := f.content(us, va)
+		if err == SkipFunc {
+			if src.Depth() != depth || src.Offset() != off {
+				return newUnmarshalError(us, xmltext.Name{}, t, errSkipMisplace)
+			}
+			continue
+		}
 		if err != nil {
 			return newUnmarshalError(us, xmltext.Name{}, t, err)
 		}
+		if src.Depth() != depth-1 {
+			return newUnmarshalError(us, xmltext.Name{}, t, errNotConsumed)
+		}
 		return nil
 	}
-	src := us.src
-	depth, off := src.Depth(), src.Offset()
-	err := f.content(us, va)
-	if err == SkipFunc {
-		if src.Depth() != depth || src.Offset() != off {
-			return newUnmarshalError(us, xmltext.Name{}, t, errSkipMisplace)
-		}
-		return a.unmarshal(us, va)
-	}
-	if err != nil {
-		return newUnmarshalError(us, xmltext.Name{}, t, err)
-	}
-	if src.Depth() != depth-1 {
-		return newUnmarshalError(us, xmltext.Name{}, t, errNotConsumed)
-	}
-	return nil
+	return a.unmarshal(us, va)
 }
 
 // castableTo reports whether values of type from can be cast to type to,
@@ -230,7 +234,7 @@ func funcType[T any](unmarshal bool) reflect.Type {
 // MarshalFunc constructs a type-specific marshaler that specifies how to
 // marshal values of type T as text: the content of a simple element or an
 // attribute value. T can be any type except a named pointer. The function
-// may return [SkipFunc] to fall back to the type's own representation.
+// may return [SkipFunc] to try the next representation.
 func MarshalFunc[T any](fn func(T) ([]byte, error)) *Marshalers {
 	typ := funcType[T](false)
 	return &Marshalers{fncs: []*typedMarshaler{{
@@ -262,7 +266,8 @@ func MarshalToFunc[T any](fn func(*xmltext.Encoder, T) error) *Marshalers {
 // UnmarshalFunc constructs a type-specific unmarshaler that specifies how
 // to unmarshal values of type T from text: the character data of a simple
 // element or an attribute value. T must be a pointer or interface type.
-// The text is valid only during the call.
+// The text is valid only during the call. Once the element has been read
+// as text, [SkipFunc] tries subsequent text functions and the type's text parser.
 func UnmarshalFunc[T any](fn func([]byte, T) error) *Unmarshalers {
 	typ := funcType[T](true)
 	return &Unmarshalers{fncs: []*typedUnmarshaler{{
@@ -286,6 +291,9 @@ func UnmarshalFromFunc[T any](fn func(*xmltext.Decoder, xmltext.Token, T) error)
 				return errNoDecoder
 			}
 			defer export.GuardDecoder(us.dec)()
+			prev := us.elemSpace
+			us.elemSpace = us.name().Space
+			defer func() { us.elemSpace = prev }()
 			return fn(us.dec, us.tsrc.tok, castTo[T](va, typ))
 		},
 	}}}

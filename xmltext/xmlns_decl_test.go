@@ -107,6 +107,12 @@ func TestEncoderDeclarationNames(t *testing.T) {
 			e.Attr(Name{Space: "xmlns", Local: "ns1"}, "1")
 			return e.EndElement()
 		}, `<a xmlns:ns1="urn:x" xmlns:ns2="xmlns" ns2:ns1="1"/>`},
+		{"explicit prefix reserved after attribute", func(e *Encoder) error {
+			e.BeginElement(Name{Local: "a"})
+			e.Attr(Name{Space: "xmlns", Local: "ns1"}, "1")
+			e.Attr(Name{Space: XMLNSNamespace, Local: "ns1"}, "urn:x")
+			return e.EndElement()
+		}, `<a xmlns:ns1="urn:x" xmlns:ns2="xmlns" ns2:ns1="1"/>`},
 		{"xml prefix", func(e *Encoder) error {
 			e.BeginElement(Name{Local: "a"})
 			e.Attr(Name{Space: XMLNSNamespace, Local: "xml"}, XMLNamespace)
@@ -125,7 +131,7 @@ func TestEncoderDeclarationNames(t *testing.T) {
 		f    func(e *Encoder) error
 		want string
 	}{
-		{"bare xmlns attribute, eager", func(e *Encoder) error {
+		{"bare xmlns attribute, unqualified element", func(e *Encoder) error {
 			e.BeginElement(Name{Local: "a"})
 			return e.Attr(Name{Local: "xmlns"}, "urn:x")
 		}, `must be a namespace declaration: use Name{Space: XMLNSNamespace, Local: "xmlns"}`},
@@ -151,7 +157,7 @@ func TestEncoderDeclarationNames(t *testing.T) {
 			e.Attr(Name{Space: XMLNSNamespace, Local: "p"}, XMLNSNamespace)
 			return e.EndElement()
 		}, "cannot be bound"},
-		{"xmlns namespace on a prefix, eager", func(e *Encoder) error {
+		{"xmlns namespace on a prefix, unqualified element", func(e *Encoder) error {
 			e.BeginElement(Name{Local: "a"})
 			return e.Attr(Name{Space: XMLNSNamespace, Local: "p"}, XMLNSNamespace)
 		}, "cannot be bound"},
@@ -170,11 +176,6 @@ func TestEncoderDeclarationNames(t *testing.T) {
 			e.Attr(Name{Space: XMLNSNamespace, Local: "xml"}, "urn:a")
 			return e.EndElement()
 		}, "prefix xml must be bound"},
-		{"generated prefix then the same declaration", func(e *Encoder) error {
-			e.BeginElement(Name{Local: "a"})
-			e.Attr(Name{Space: "xmlns", Local: "ns1"}, "1")
-			return e.Attr(Name{Space: XMLNSNamespace, Local: "ns1"}, "urn:x")
-		}, "duplicate attribute"},
 		{"empty prefixed declaration", func(e *Encoder) error {
 			e.BeginElement(Name{Space: "urn:a", Local: "a"})
 			e.Attr(Name{Space: XMLNSNamespace, Local: "p"}, "")

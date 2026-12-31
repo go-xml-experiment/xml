@@ -221,7 +221,7 @@ func (d *Decoder) decodeFused(dst, body []byte, from, at int, kind decodeKind) (
 					r = utf8.RuneError
 				}
 				if validXMLRune(r) {
-					dst = utf8Append(dst, r)
+					dst = utf8.AppendRune(dst, r)
 				} else if d.perm && r >= 0 {
 					// encoding/xml reports forbidden characters at the end of the run.
 					d.deferChar(d.syntaxErr(d.charErrAt(at, i, len(body), bracket, amps), "illegal character code "+hexRune(r)))
