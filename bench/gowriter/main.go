@@ -11,6 +11,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -34,6 +35,8 @@ type event struct {
 	text  string
 }
 
+var errNamespace = errors.New("writer benchmark requires namespace-free XML")
+
 func load(data []byte) ([]event, error) {
 	d := xmltext.NewDecoderBytes(data)
 	var out []event
@@ -47,9 +50,17 @@ func load(data []byte) ([]event, error) {
 		}
 		switch t.Kind() {
 		case xmltext.StartElement:
-			e := event{kind: xmltext.StartElement, name: t.Name().Local}
+			name := t.Name()
+			if name.Space != "" {
+				return nil, errNamespace
+			}
+			e := event{kind: xmltext.StartElement, name: name.Local}
 			for it := t.Attrs(); it.Next(); {
-				e.attrs = append(e.attrs, kv{it.Name().Local, string(it.Value())})
+				name := it.Name()
+				if name.Space != "" {
+					return nil, errNamespace
+				}
+				e.attrs = append(e.attrs, kv{name.Local, string(it.Value())})
 			}
 			out = append(out, e)
 		case xmltext.EndElement:
@@ -290,14 +301,25 @@ func run() error {
 	}{engine, runtime.Version(), len(data), outBytes, len(evs), samples})
 }
 
-func main() {
-	if pf := os.Getenv("XML_BENCH_PPROF"); pf != "" { // development knob: CPU profile of the whole run
-		f, _ := os.Create(pf)
-		pprof.StartCPUProfile(f)
-		defer pprof.StopCPUProfile()
+func runProfiled() (err error) {
+	pf := os.Getenv("XML_BENCH_PPROF")
+	if pf == "" {
+		return run()
 	}
-	if err := run(); err != nil {
-		pprof.StopCPUProfile()
+	f, err := os.Create(pf)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, f.Close()) }()
+	if err := pprof.StartCPUProfile(f); err != nil {
+		return err
+	}
+	defer pprof.StopCPUProfile()
+	return run()
+}
+
+func main() {
+	if err := runProfiled(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

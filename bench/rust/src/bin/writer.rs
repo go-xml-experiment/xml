@@ -58,10 +58,13 @@ fn load(bytes: &[u8]) -> Vec<Ev> {
 }
 
 fn start(e: &BytesStart) -> Ev {
+    const ERR: &str = "writer benchmark requires namespace-free XML";
+    assert!(e.name().prefix().is_none(), "{ERR}");
     let attrs = e
         .attributes()
         .map(|a| {
             let a = a.unwrap();
+            assert!(a.key.prefix().is_none() && a.key.as_ref() != b"xmlns", "{ERR}");
             (
                 String::from_utf8(a.key.local_name().as_ref().to_vec()).unwrap(),
                 a.normalized_value(quick_xml::XmlVersion::Implicit1_0).unwrap().into_owned(),

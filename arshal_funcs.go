@@ -160,6 +160,20 @@ func (fs marshalFuncs) marshal(ms *marshalState, name xmltext.Name, va addressab
 	return enc.EndElement()
 }
 
+func (fs unmarshalFuncs) parseText(us *unmarshalState, b []byte, va addressableValue, a *arshaler, missing error) error {
+	for _, f := range fs {
+		if f.text != nil {
+			if err := f.text(us, b, va); err != SkipFunc {
+				return err
+			}
+		}
+	}
+	if a.parseText == nil {
+		return newUnmarshalError(us, xmltext.Name{}, va.Type(), missing)
+	}
+	return a.parseText(us, b, va)
+}
+
 func (fs unmarshalFuncs) unmarshal(us *unmarshalState, va addressableValue, a *arshaler) error {
 	t := va.Type()
 	src := us.src
@@ -170,7 +184,8 @@ func (fs unmarshalFuncs) unmarshal(us *unmarshalState, va addressableValue, a *a
 			if err != nil {
 				return err
 			}
-			err = us.parseTextWith(b, va, a)
+			// The element is consumed, so only text fallbacks remain.
+			err = fs.parseText(us, b, va, a, errSkipMisplace)
 			us.putBuf(b)
 			if err != nil {
 				return newUnmarshalError(us, xmltext.Name{}, t, err)

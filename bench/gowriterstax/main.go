@@ -105,11 +105,6 @@ func generate(s sink, records int) error {
 		check(s.text(value))
 		check(s.end(name))
 	}
-	defer func() {
-		if r := recover(); r != nil {
-			panic(r)
-		}
-	}()
 	check(s.start("books", "", ""))
 	for id := 1; id <= records; id++ {
 		sid := strconv.Itoa(id)

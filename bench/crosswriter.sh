@@ -4,7 +4,7 @@
 # frozen internal/legacyxml Encoder, Woodstox XMLStreamWriter, quick-xml Writer. Each writes
 # the same in-memory event list (loaded outside the timed region) to memory;
 # every output is re-read with the strict xmltext reader and must give the
-# input's events and checksum.
+# input's events and checksum. All writers require namespace-free inputs.
 # usage: bench/crosswriter.sh OUTDIR [runs] [warmups]
 # env:   XML_BENCH_STAX=path to the 16 MiB file; JAVA_HOME
 set -e

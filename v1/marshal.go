@@ -6,7 +6,6 @@ package xml
 
 import (
 	"bytes"
-	"encoding"
 	"errors"
 	"fmt"
 	"io"
@@ -455,7 +454,6 @@ func unsafeBytes(s string) []byte {
 var (
 	marshalerType     = reflect.TypeFor[Marshaler]()
 	marshalerAttrType = reflect.TypeFor[MarshalerAttr]()
-	textMarshalerType = reflect.TypeFor[encoding.TextMarshaler]()
 )
 
 // marshal writes v with the v2 package, which implements the semantics of

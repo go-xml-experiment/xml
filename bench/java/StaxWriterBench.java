@@ -1,3 +1,4 @@
+import com.ctc.wstx.stax.WstxOutputFactory;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -18,8 +19,8 @@ public final class StaxWriterBench {
           + "Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur.";
   private static final String[] CHAPTERS = {"Introduction", "Main Content", "Conclusion"};
 
-  static void generate(OutputStream out, int records) throws Exception {
-    XMLStreamWriter writer = XMLOutputFactory.newFactory().createXMLStreamWriter(out, "UTF-8");
+  static void generate(XMLOutputFactory factory, OutputStream out, int records) throws Exception {
+    XMLStreamWriter writer = factory.createXMLStreamWriter(out, "UTF-8");
     writer.writeStartDocument("UTF-8", "1.0");
     writer.writeStartElement("books");
     for (int id = 1; id <= records; id++) {
@@ -54,10 +55,13 @@ public final class StaxWriterBench {
 
   public static void main(String[] args) throws Exception {
     int records = Integer.parseInt(args[1]);
+    XMLOutputFactory factory = new WstxOutputFactory();
     if (args[0].equals("cold")) {
       long t = System.nanoTime();
       File f = new File(args[2]);
-      generate(new FileOutputStream(f), records);
+      try (OutputStream out = new FileOutputStream(f)) {
+        generate(factory, out, records);
+      }
       double s = (System.nanoTime() - t) / 1e9;
       System.out.printf(Locale.ROOT, "{\"records\":%d,\"bytes\":%d,\"seconds\":%.9f}%n", records, f.length(), s);
       return;
@@ -65,12 +69,12 @@ public final class StaxWriterBench {
     int warm = Integer.parseInt(args[2]), runs = Integer.parseInt(args[3]);
     ByteArrayOutputStream sink = new ByteArrayOutputStream(12 << 20);
     long start = System.nanoTime();
-    for (int i = 0; i < warm || System.nanoTime() - start < 2_000_000_000L; i++) { sink.reset(); generate(sink, records); }
+    for (int i = 0; i < warm || System.nanoTime() - start < 2_000_000_000L; i++) { sink.reset(); generate(factory, sink, records); }
     StringBuilder secs = new StringBuilder();
     for (int r = 0; r < runs; r++) {
       long t = System.nanoTime();
       int n = 0;
-      while (n == 0 || System.nanoTime() - t < 200_000_000L) { sink.reset(); generate(sink, records); n++; }
+      while (n == 0 || System.nanoTime() - t < 200_000_000L) { sink.reset(); generate(factory, sink, records); n++; }
       if (r > 0) secs.append(',');
       secs.append((System.nanoTime() - t) / 1e9 / n);
     }

@@ -103,13 +103,6 @@ func newDec(in string, form, window int, opts ...Options) *Decoder {
 	return d
 }
 
-func errString(err error) string {
-	if err == nil {
-		return ""
-	}
-	return err.Error()
-}
-
 // checkWhole decodes in in every form, whole nodes, and checks that the
 // token sequences are identical and all forms fail or none does (the wording
 // of a malformed start tag's error can depend on how much input has arrived,

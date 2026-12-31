@@ -906,3 +906,45 @@ func TestEncodeIndentScope(t *testing.T) {
 		t.Fatalf("%q, %v", b.String(), err)
 	}
 }
+
+type indentParent struct{}
+
+func (indentParent) MarshalXMLTo(e *xmltext.Encoder) error {
+	type Child struct{ N int }
+	return MarshalEncode(e, Child{1}, xmltext.WithIndent("", ""))
+}
+
+func TestChildIndentOverride(t *testing.T) {
+	type Root struct {
+		P    indentParent
+		Next int
+	}
+	got, err := Marshal(Root{}, xmltext.WithIndent("", "  "))
+	const want = `<Root>
+  <P><Child><N>1</N></Child>
+  </P>
+  <Next>0</Next>
+</Root>`
+	if err != nil || string(got) != want {
+		t.Fatalf("%s, %v", got, err)
+	}
+}
+
+func TestSkipAfterElementText(t *testing.T) {
+	type item struct{ N int }
+	u := JoinUnmarshalers(
+		UnmarshalFunc(func([]byte, *item) error { return SkipFunc }),
+		UnmarshalFunc(func([]byte, *[]int) error { return SkipFunc }),
+	)
+	for _, dst := range []any{new(item), new([]int)} {
+		if err := Unmarshal([]byte("<x>1</x>"), dst, WithUnmarshalers(u)); !errors.Is(err, errSkipMisplace) {
+			t.Errorf("%T: %v", dst, err)
+		}
+	}
+	var attr struct {
+		X item `xml:"x,attr"`
+	}
+	if err := Unmarshal([]byte(`<r x="1"/>`), &attr, WithUnmarshalers(u)); !errors.Is(err, errNotText) {
+		t.Errorf("attribute: %v", err)
+	}
+}

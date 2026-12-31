@@ -25,9 +25,13 @@ public final class WriterBench {
     while (r.hasNext()) {
       int t = r.next();
       if (t == XMLStreamConstants.START_ELEMENT) {
+        if (r.getNamespaceCount() != 0 || !r.getName().getNamespaceURI().isEmpty())
+          throw new IllegalArgumentException("writer benchmark requires namespace-free XML");
         int n = r.getAttributeCount();
         String[] a = new String[2 * n];
         for (int i = 0; i < n; i++) {
+          if (!r.getAttributeName(i).getNamespaceURI().isEmpty())
+            throw new IllegalArgumentException("writer benchmark requires namespace-free XML");
           a[2 * i] = r.getAttributeLocalName(i);
           a[2 * i + 1] = r.getAttributeValue(i);
         }

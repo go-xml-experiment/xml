@@ -148,15 +148,13 @@ func consumeXMLTextReader(data []byte) (result, error) {
 }
 
 // consumeXMLTextReaderStream produces the same events and checksum as
-// consumeXMLTextReader but folds each streamed Text piece as it arrives, holding
-// only a trailing whitespace run, so memory stays bounded. It is reported
-// separately from the coalescing consumer, never in its place.
+// consumeXMLTextReader but keeps a speculative checksum for trailing space.
+// Commit it only when more non-space text arrives.
 func consumeXMLTextReaderStream(data []byte) (result, error) {
-	d := xmltext.NewDecoder(bufio.NewReaderSize(bytes.NewReader(data), 4096))
+	d := xmltext.NewDecoder(bufio.NewReaderSize(bytes.NewReader(data), 4096), xmltext.SplitText(true))
 	var f folder
 	var started bool
-	var held []byte
-	reset := func() { started, held = false, held[:0] }
+	var sum uint32
 	for {
 		t, err := d.ReadToken()
 		if err == io.EOF {
@@ -167,7 +165,7 @@ func consumeXMLTextReaderStream(data []byte) (result, error) {
 		}
 		switch t.Kind() {
 		case xmltext.StartElement:
-			reset()
+			started = false
 			it := t.Attrs()
 			f.start([]byte(t.Name().Local), it.Len())
 			for it.Next() {
@@ -175,7 +173,7 @@ func consumeXMLTextReaderStream(data []byte) (result, error) {
 				f.checksum = foldBytes(f.checksum, it.Value())
 			}
 		case xmltext.EndElement:
-			reset()
+			started = false
 			f.end([]byte(t.Name().Local))
 		case xmltext.Text, xmltext.CData:
 			piece := t.Text()
@@ -190,19 +188,17 @@ func consumeXMLTextReaderStream(data []byte) (result, error) {
 				piece = piece[i:]
 				started = true
 				f.events++
-				f.checksum = f.checksum*31 + 'T'
+				sum = f.checksum*31 + 'T'
 			}
 			last := len(piece)
 			for last > 0 && xmlSpace(piece[last-1]) {
 				last--
 			}
-			if last == 0 {
-				held = append(held, piece...)
-				continue
+			if last > 0 {
+				f.checksum = foldBytes(sum, piece[:last])
+				sum = f.checksum
 			}
-			f.checksum = foldBytes(f.checksum, held)
-			f.checksum = foldBytes(f.checksum, piece[:last])
-			held = append(held[:0], piece[last:]...)
+			sum = foldBytes(sum, piece[last:])
 		}
 	}
 	return result{f.events, int32(f.checksum)}, nil

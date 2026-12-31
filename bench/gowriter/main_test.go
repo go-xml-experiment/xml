@@ -19,3 +19,11 @@ func TestChecksumNamespaces(t *testing.T) {
 		t.Error("attribute namespace ignored")
 	}
 }
+
+func TestLoadRejectsNamespaces(t *testing.T) {
+	for _, doc := range []string{`<r xmlns="urn:one"><a/></r>`, `<r xmlns:p="urn:one"><p:a p:x="1"/></r>`, `<a xml:lang="en"/>`} {
+		if _, err := load([]byte(doc)); err == nil {
+			t.Errorf("accepted %s", doc)
+		}
+	}
+}

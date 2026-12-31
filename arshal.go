@@ -201,6 +201,10 @@ func MarshalEncode(out *xmltext.Encoder, in any, opts ...Options) (err error) {
 		defer export.SetEncoderMaxDepth(out, old)
 	}
 	if o.Set&xmlopts.HasIndent != 0 {
+		// The pending parent belongs to the enclosing indentation scope.
+		if err := out.CloseStartTag(); err != nil {
+			return err
+		}
 		prefix, unit := export.Indent(out)
 		out.Indent(o.IndentPrefix, o.IndentUnit)
 		defer out.Indent(prefix, unit)
@@ -461,21 +465,11 @@ func (us *unmarshalState) parseTextValue(b []byte, va addressableValue) error {
 
 // parseTextWith is parseTextValue with the arshaler of va's type.
 func (us *unmarshalState) parseTextWith(b []byte, va addressableValue, a *arshaler) error {
-	t := va.Type()
+	var fs unmarshalFuncs
 	if us.unmarshalers != nil {
-		for _, f := range us.unmarshalers.lookup(t) {
-			if f.text == nil {
-				continue
-			}
-			if err := f.text(us, b, va); err != SkipFunc {
-				return err
-			}
-		}
+		fs = us.unmarshalers.lookup(va.Type())
 	}
-	if a.parseText == nil {
-		return newUnmarshalError(us, xmltext.Name{}, t, errNotText)
-	}
-	return a.parseText(us, b, va)
+	return fs.parseText(us, b, va, a, errNotText)
 }
 
 // readText reads the content of the element started by the last token
