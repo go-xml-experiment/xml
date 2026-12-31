@@ -10,7 +10,6 @@ import (
 	"io"
 	"math/rand"
 	"os"
-	"path/filepath"
 	"reflect"
 	"regexp"
 	"strconv"
@@ -116,10 +115,7 @@ func compareLegacyTokens(in string, c tokenCfg, positions bool) string {
 }
 
 func legacyTestInputs(t testing.TB) []string {
-	files, err := filepath.Glob("../internal/legacyxml/*_test.go")
-	if err != nil || len(files) == 0 {
-		t.Fatalf("no legacy test files: %v", err)
-	}
+	files := []string{"atom_test.go", "marshal_test.go", "read_test.go", "xml_test.go"}
 	seen := map[string]bool{}
 	var out []string
 	add := func(s string) {

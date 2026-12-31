@@ -9,18 +9,14 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 )
 
-// stdSuiteInputs returns XML-looking constants from the unchanged stdlib tests.
+// stdSuiteInputs returns XML-looking constants from the stdlib tests in v1.
 func stdSuiteInputs(t testing.TB) []string {
-	files, err := filepath.Glob("../internal/legacyxml/*_test.go")
-	if err != nil || len(files) == 0 {
-		t.Fatalf("no legacy test files: %v", err)
-	}
+	files := []string{"../v1/atom_test.go", "../v1/marshal_test.go", "../v1/read_test.go", "../v1/xml_test.go"}
 	seen := map[string]bool{}
 	var out []string
 	add := func(s string) {
