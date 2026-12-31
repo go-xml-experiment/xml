@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"reflect"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/go-xml-experiment/xml/xmltext"
@@ -54,10 +55,10 @@ func makeDefaultArshaler(t reflect.Type) *arshaler {
 	return makeUnsupportedArshaler(t)
 }
 
-// elementName returns name, or if it has no local part, the name of t.
+// elementName returns name, or if it has no local part, the name of t without type arguments.
 func elementName(name xmltext.Name, t reflect.Type) (xmltext.Name, error) {
 	if name.Local == "" {
-		name.Local = t.Name()
+		name.Local, _, _ = strings.Cut(t.Name(), "[")
 		if name.Local == "" {
 			return name, errors.New("unnamed type needs an element name")
 		}

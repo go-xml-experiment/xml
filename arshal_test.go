@@ -961,3 +961,10 @@ func TestInvalidAnyAttr(t *testing.T) {
 		}
 	}
 }
+
+func TestGenericElementName(t *testing.T) {
+	type Box[T any] struct{}
+	if b, err := Marshal(Box[int]{}); err != nil || string(b) != "<Box/>" {
+		t.Fatalf("got %q, %v", b, err)
+	}
+}
