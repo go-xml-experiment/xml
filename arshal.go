@@ -312,7 +312,7 @@ func unmarshalDecode(us *unmarshalState, out any, whole bool) error {
 	}
 	src := us.src
 	for {
-		if src.PeekKind() == xmltext.EndElement {
+		if src.PeekKind() == xmltext.EndElement && src.Depth() > 0 {
 			return io.EOF
 		}
 		k, err := us.next()

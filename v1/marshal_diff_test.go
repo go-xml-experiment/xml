@@ -3,7 +3,6 @@ package xml
 import (
 	"fmt"
 	"reflect"
-	"strings"
 	"testing"
 	"unicode/utf8"
 
@@ -94,9 +93,6 @@ func FuzzMarshalAgainstLegacy(f *testing.F) {
 			ta, tb := reflect.New(typ), reflect.New(typ)
 			ea := legacy.Unmarshal([]byte(a), ta.Interface())
 			eb := Unmarshal([]byte(a), tb.Interface())
-			if ea != nil && strings.Contains(ea.Error(), "invalid XML name") {
-				t.Skip() // xmltext accepts the XML 1.0 fifth-edition name characters
-			}
 			if fmt.Sprint(ea) != fmt.Sprint(eb) {
 				t.Fatalf("Unmarshal(%q) error differs: legacy %v, new %v", a, ea, eb)
 			}
@@ -105,4 +101,15 @@ func FuzzMarshalAgainstLegacy(f *testing.F) {
 			}
 		}
 	})
+}
+
+func TestLegacyAttrPrefix(t *testing.T) {
+	v := struct {
+		XMLName struct{} `xml:"r"`
+		Start   string   `xml:"http://h/Ĳ k,attr"`
+		Inside  string   `xml:"http://h/a𐀀b l,attr"`
+	}{Start: "v", Inside: "w"}
+	if want, got := marshalBoth(t, v, "", ""); got != want || want == "" {
+		t.Fatalf("Marshal = %q, legacy = %q", got, want)
+	}
 }

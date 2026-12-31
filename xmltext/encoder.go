@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
+	"github.com/go-xml-experiment/xml/internal/xmlname"
 	"github.com/go-xml-experiment/xml/internal/xmlopts"
 )
 
@@ -959,7 +960,7 @@ func (e *Encoder) createAttrPrefix(url string) string {
 	if i := strings.LastIndex(prefix, "/"); i >= 0 {
 		prefix = prefix[i+1:]
 	}
-	if prefix == "" || !legacyIsName(prefix) || strings.Contains(prefix, ":") {
+	if prefix == "" || !xmlname.ValidString(prefix) || strings.Contains(prefix, ":") {
 		prefix = "_"
 	}
 	if len(prefix) >= 3 && strings.EqualFold(prefix[:3], "xml") {
@@ -1022,12 +1023,6 @@ func (e *Encoder) writeIndentLegacy(delta int) {
 		e.lindentIn = true
 	}
 }
-
-// legacyIsName is encoding/xml's name test used for derived attribute
-// prefixes. Prefixes come from URLs, so the fifth-edition tables of
-// validName are used; they agree with v1 on every name v1 accepts that can
-// appear as a URL segment prefix in practice.
-func legacyIsName(s string) bool { return validNameString(s) }
 
 // ---- v2 indentation ----
 

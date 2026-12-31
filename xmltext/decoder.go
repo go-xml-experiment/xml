@@ -170,6 +170,9 @@ type Decoder struct {
 	guardAt  int  // element the current unmarshaler must stop at
 	maxAttrs int  // attributes per start tag; MaxInt if unlimited
 
+	// Relative to the pending loose end tag, independent of the buffer position.
+	retryLen, retryColon int
+
 	nameArena   []byte
 	stack       []stackEntry
 	bindings    []binding
