@@ -1183,8 +1183,10 @@ func (e *Encoder) textPiece(b []byte, mode, off int) error {
 	return e.maybeFlush()
 }
 
-// CData writes a CDATA section; "]]>" inside b is split across sections. An
-// empty b writes nothing. WriteToken of a Partial CData token leaves its
+// CData writes a CDATA section, splitting "]]>" across sections. Outside
+// LegacyOutput mode, carriage returns are written as character references
+// between sections. An empty b writes nothing.
+// WriteToken of a Partial CData token leaves its
 // section open for the following pieces; a CData call then continues that
 // section and ends it.
 func (e *Encoder) CData(b []byte) error { return e.cdata(b, false) }
@@ -1271,11 +1273,22 @@ func (e *Encoder) cdataPiece(b []byte, partial bool) error {
 }
 
 func (e *Encoder) appendCData(b []byte) {
-	if e.replace {
-		// Replacement mode cannot return a character error.
-		e.buf, _ = e.escapeInto(e.buf, b, escCData, 0)
-	} else {
-		e.buf = append(e.buf, b...)
+	for {
+		part, rest, more := b, []byte(nil), false
+		if !e.legacy {
+			part, rest, more = bytes.Cut(b, []byte{'\r'})
+		}
+		if e.replace {
+			// Replacement mode cannot return a character error.
+			e.buf, _ = e.escapeInto(e.buf, part, escCData, 0)
+		} else {
+			e.buf = append(e.buf, part...)
+		}
+		if !more {
+			return
+		}
+		e.buf = append(e.buf, "]]>&#xD;<![CDATA["...)
+		b = rest
 	}
 }
 

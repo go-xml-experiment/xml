@@ -626,3 +626,36 @@ func TestSplitMalformedReference(t *testing.T) {
 		}
 	}
 }
+
+func TestCDataCarriageReturn(t *testing.T) {
+	pieces := []string{"a]]", "\r", ">]\r]", "]", ">\r", "]]>\r\n"}
+	for _, limit := range []int{1, 2, 64} {
+		for _, replace := range []bool{false, true} {
+			var out bytes.Buffer
+			e := NewEncoder(&out, BufferSize(limit), ReplaceInvalidCharacters(replace))
+			e.BeginElement(Name{Local: "r"})
+			for i, p := range pieces {
+				if err := e.cdata([]byte(p), i < len(pieces)-1); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e.EndElement()
+			if err := e.Close(); err != nil {
+				t.Fatal(err)
+			}
+			tokens, err := record(NewDecoderBytes(out.Bytes()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got string
+			for _, tok := range tokens {
+				if tok.kind == Text || tok.kind == CData {
+					got += tok.s
+				}
+			}
+			if want := strings.Join(pieces, ""); got != want {
+				t.Errorf("limit %d replace %v: got %q, want %q", limit, replace, got, want)
+			}
+		}
+	}
+}
