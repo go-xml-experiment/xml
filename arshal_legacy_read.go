@@ -317,9 +317,7 @@ func (us *unmarshalState) legacyValue(val reflect.Value, check bool, um, item un
 			continue
 		case xmltext.EndElement:
 			if saveXML.IsValid() {
-				if savedOffset > saveXMLIndex {
-					saveXMLData = src.Captured(saveXMLIndex, savedOffset)
-				}
+				saveXMLData = src.Captured(saveXMLIndex, savedOffset)
 				if saveXMLIndex == 0 {
 					src.StopCapture()
 				}

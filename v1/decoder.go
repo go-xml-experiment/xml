@@ -273,7 +273,7 @@ func (d *Decoder) savedOffset() int {
 }
 
 func (d *Decoder) savedBytes(from, to int) []byte {
-	if d.xd == nil || to <= from {
+	if d.xd == nil {
 		return nil
 	}
 	return d.xd.Captured(from, to)

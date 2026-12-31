@@ -425,3 +425,49 @@ func TestBenchmarkCatalogEquivalence(t *testing.T) {
 		})
 	}
 }
+
+func TestEmptyInnerXML(t *testing.T) {
+	type node struct {
+		Inner []byte `xml:",innerxml"`
+		C     []node `xml:",any"`
+	}
+	for _, in := range []string{"<a/>", "<a></a>", "<r><a/></r>", "<r><a></a></r>"} {
+		t.Run(in, func(t *testing.T) {
+			var want, got, readerWant, readerGot node
+			for _, err := range []error{
+				legacy.Unmarshal([]byte(in), &want),
+				Unmarshal([]byte(in), &got),
+				legacy.NewDecoder(strings.NewReader(in)).Decode(&readerWant),
+				NewDecoder(strings.NewReader(in)).Decode(&readerGot),
+			} {
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("Unmarshal got %#v, want %#v", got, want)
+			}
+			if !reflect.DeepEqual(readerGot, readerWant) {
+				t.Errorf("Decode got %#v, want %#v", readerGot, readerWant)
+			}
+
+			var tokens, tokenWant node
+			reader := struct{ TokenReader }{NewDecoder(strings.NewReader(in))}
+			if err := NewTokenDecoder(reader).Decode(&tokens); err != nil {
+				t.Fatal(err)
+			}
+			if len(want.C) == 0 {
+				oracle := struct{ legacy.TokenReader }{legacy.NewDecoder(strings.NewReader(in))}
+				if err := legacy.NewTokenDecoder(oracle).Decode(&tokenWant); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				// The oracle panics on nested token-only captures. Neither node has raw bytes.
+				tokenWant.C = []node{{}}
+			}
+			if !reflect.DeepEqual(tokens, tokenWant) {
+				t.Errorf("NewTokenDecoder got %#v, want %#v", tokens, tokenWant)
+			}
+		})
+	}
+}
