@@ -974,3 +974,44 @@ func TestMarshalWriteNil(t *testing.T) {
 		t.Fatal("expected nil writer error")
 	}
 }
+
+func TestUnmarshalEndTag(t *testing.T) {
+	check := func(err error, offset int64) {
+		t.Helper()
+		var syn *xmltext.SyntaxError
+		if !errors.As(err, &syn) || syn.Offset != offset || syn.Msg != "unexpected end element </a>" {
+			t.Errorf("got %v, want stray </a> syntax error at %d", err, offset)
+		}
+	}
+	var v string
+	check(Unmarshal([]byte("</a>"), &v), 0)
+	check(UnmarshalRead(strings.NewReader("</a>"), &v), 0)
+
+	d := xmltext.NewDecoder(strings.NewReader("<a/></a>"), xmltext.AllowFragments(true))
+	if err := UnmarshalDecode(d, &v); err != nil {
+		t.Fatal(err)
+	}
+	if d.StackDepth() != 1 || export.OpenDepth(d) != 0 {
+		t.Fatalf("after </a>: stack depth %d, open depth %d", d.StackDepth(), export.OpenDepth(d))
+	}
+	check(UnmarshalDecode(d, &v), 4)
+
+	d.ResetBytes([]byte("<r><a/></r>"))
+	if _, err := d.ReadToken(); err != nil {
+		t.Fatal(err)
+	}
+	if err := UnmarshalDecode(d, &v); err != nil {
+		t.Fatal(err)
+	}
+	if err := UnmarshalDecode(d, &v); err != io.EOF {
+		t.Fatalf("inside r: %v, want EOF", err)
+	}
+	if tok, err := d.ReadToken(); err != nil || tok.Kind() != xmltext.EndElement || tok.Name().Local != "r" {
+		t.Fatalf("expected unread </r>, got %v, %v", tok.Kind(), err)
+	}
+
+	var c counter
+	if err := Unmarshal([]byte("<c><kid>x</kid></c>"), &c); err != nil || !reflect.DeepEqual(c.kids, []string{"x"}) {
+		t.Fatalf("UnmarshalXMLFrom: kids %v, error %v", c.kids, err)
+	}
+}
