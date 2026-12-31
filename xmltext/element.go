@@ -4,7 +4,10 @@
 
 package xmltext
 
-import "errors"
+import (
+	"bytes"
+	"errors"
+)
 
 // ReadElement reads the next element, which must be a StartElement, through
 // its matching EndElement and returns its raw bytes. The result is valid
@@ -19,7 +22,7 @@ func (d *Decoder) ReadElement() (Raw, error) {
 		if err := d.skipCurrent(); err != nil {
 			return nil, err
 		}
-		return Raw(d.Captured(from, d.CaptureLen())), nil
+		return Raw(bytes.Clone(d.Captured(from, d.CaptureLen()))), nil
 	}
 	d.capturing, d.capStart = true, d.pos
 	d.capBuf = d.capBuf[:0]
@@ -93,21 +96,16 @@ func (d *Decoder) CaptureLen() int {
 	return len(d.capBuf) + d.pos - d.capStart
 }
 
-// Captured returns a copy of bytes [from, to) of the recording.
+// Captured returns bytes [from, to) of the recording. Overlapping results
+// may share storage. They remain valid after StopCapture, Reset and Release.
 func (d *Decoder) Captured(from, to int) []byte {
-	out := make([]byte, 0, to-from)
-	if from < len(d.capBuf) {
-		out = append(out, d.capBuf[from:min(to, len(d.capBuf))]...)
-	}
-	if to > len(d.capBuf) {
-		lo := max(from-len(d.capBuf), 0)
-		out = append(out, d.buf[d.capStart+lo:d.capStart+to-len(d.capBuf)]...)
-	}
-	return out
+	d.capBuf = append(d.capBuf, d.buf[d.capStart:d.pos]...)
+	d.capStart = d.pos
+	return d.capBuf[from:to:to]
 }
 
 // StopCapture ends the recording and releases its buffer.
 func (d *Decoder) StopCapture() {
 	d.capturing = false
-	d.capBuf = d.capBuf[:0]
+	d.capBuf = nil
 }

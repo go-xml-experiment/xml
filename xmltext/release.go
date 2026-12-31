@@ -47,7 +47,7 @@ func sizeOf[T any](s []T) int {
 // Release drops everything d holds from its last use so that d can be kept for
 // reuse without pinning that use's data: the input bytes or Reader, the
 // options with their entity map, charset function and callbacks, the captured
-// bytes, and the namespace and element-name tables. Buffers larger than 64 KiB
+// bytes, and the namespace and element-name tables. Other buffers larger than 64 KiB
 // are dropped, the rest are kept empty for the next Reset or ResetBytes. It
 // returns the capacity in bytes of what is kept.
 //
@@ -77,15 +77,13 @@ func (d *Decoder) Release() (retained int) {
 	d.stack = keepClear(d.stack)
 	d.bindings = keepClear(d.bindings)
 	d.nsMap, d.attrSet, d.expSet, d.defaultNS = nil, nil, nil, ""
-	d.capturing = false
-	clear(d.capBuf)
-	d.capBuf = keepBytes(d.capBuf)
+	d.StopCapture()
 	if d.ownNames != nil {
 		clear(d.ownNames[:])
 		retained += int(unsafe.Sizeof(*d.ownNames))
 	}
 	return retained + sizeOf(d.buf) + sizeOf(d.attrs) + sizeOf(d.scratch) + sizeOf(d.attrBuf) +
-		sizeOf(d.nameArena) + sizeOf(d.stack) + sizeOf(d.bindings) + sizeOf(d.capBuf)
+		sizeOf(d.nameArena) + sizeOf(d.stack) + sizeOf(d.bindings)
 }
 
 // keepClearAttrSpans is keepClear for attrSpan, which holds no pointers.

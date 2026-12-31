@@ -264,7 +264,6 @@ func (d *Decoder) reset(opts []Options) {
 		nameArena:   d.nameArena[:0],
 		stack:       d.stack[:0],
 		bindings:    d.bindings[:0],
-		capBuf:      d.capBuf[:0],
 		stringCache: d.stringCache,
 		ownNames:    d.ownNames,
 		bnd:         d.bnd,
