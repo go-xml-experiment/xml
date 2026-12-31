@@ -167,3 +167,26 @@ func TestEncoderNameProfiles(t *testing.T) {
 		}
 	}
 }
+
+func TestLooseEndTagRetry(t *testing.T) {
+	const in = "<r><pp:x><a><b></pp:x ></1>"
+	d := NewDecoder(iotest.OneByteReader(strings.NewReader(in)), Loose(true))
+	read := func(want Kind) {
+		t.Helper()
+		if tok, err := d.ReadToken(); err != nil || tok.Kind() != want {
+			t.Fatalf("ReadToken = %v, %v, want %v", tok.Kind(), err, want)
+		}
+	}
+	for range 4 {
+		read(StartElement)
+	}
+	read(EndElement) // b
+	// Poison the already validated prefix to detect a rescan on retry.
+	copy(d.buf[d.pos+2:], "1:")
+	read(EndElement) // a
+	copy(d.buf[d.pos+2:], "pp")
+	read(EndElement) // pp:x
+	if _, err := d.ReadToken(); err == nil || !strings.Contains(err.Error(), "expected element name") {
+		t.Fatalf("next end tag: %v", err)
+	}
+}

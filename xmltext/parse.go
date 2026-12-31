@@ -374,8 +374,14 @@ func (d *Decoder) parseEndTag(bd boundary) error {
 		return d.parseEndTagRaw(bd)
 	}
 	name := d.buf[bd.start+2 : bd.end-1]
-	for len(name) > 0 && isSpace(name[len(name)-1]) {
-		name = name[:len(name)-1]
+	retry, colon := d.retryLen != 0, d.retryColon
+	if retry {
+		name = name[:d.retryLen]
+		d.retryLen, d.retryColon = 0, 0
+	} else {
+		for len(name) > 0 && isSpace(name[len(name)-1]) {
+			name = name[:len(name)-1]
+		}
 	}
 	if len(d.stack) == 0 {
 		return d.syntaxErr(bd.start, "unexpected end element </"+string(name)+">")
@@ -383,17 +389,21 @@ func (d *Decoder) parseEndTag(bd boundary) error {
 	top := &d.stack[len(d.stack)-1]
 	open := d.nameArena[top.nameOff : top.nameOff+top.nameLen]
 	if !bytes.Equal(name, open) {
-		if !d.validName(name) {
+		if !retry && !d.validName(name) {
 			return d.syntaxErr(bd.start+2, "expected element name after </")
 		}
 		if d.loose {
-			colon, err := d.splitName(name, bd.start+2, "expected element name after </")
-			if err != nil {
-				return err
+			if !retry {
+				var err error
+				colon, err = d.splitName(name, bd.start+2, "expected element name after </")
+				if err != nil {
+					return err
+				}
 			}
 			if !bytes.Equal(name[colon+1:], open[top.colon+1:]) {
 				d.kind, d.popEnd, d.rawEnd = EndElement, true, true
 				d.attrs = d.attrs[:0]
+				d.retryLen, d.retryColon = len(name), colon
 				d.bi-- // retry the same lexical end tag after popping this element
 				if top.nsChanged {
 					d.rare = true
