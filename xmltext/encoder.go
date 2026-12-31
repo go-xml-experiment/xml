@@ -59,14 +59,15 @@ type Encoder struct {
 	iunit    string
 
 	// pending start tag
-	inStart bool
-	tname   Name
-	tattrs  []encAttr
-	tspaced bool       // a pending attribute has a namespace (or is a declaration)
-	tdefNS  bool       // put the pending element in the default namespace if free; see export.go
-	nameOK  [16]string // recently validated names (compared by address and length)
-	pbuf    []byte     // escaped attribute values of the pending tag
-	attrSet map[Name]struct{}
+	inStart  bool
+	tname    Name
+	tattrs   []encAttr
+	eager    bool // pending unqualified tag is in buf[startOff:]
+	tdefNS   bool // put the pending element in the default namespace if free; see export.go
+	startOff int
+	nameOK   [16]string // recently validated names (compared by address and length)
+	pbuf     []byte     // escaped attribute values of the pending tag
+	attrSet  map[Name]struct{}
 
 	stack  []encFrame
 	arena  []byte // written qnames of the open elements
@@ -180,10 +181,15 @@ func (e *Encoder) Reset(w io.Writer, opts ...Options) {
 
 // OutputOffset returns the number of bytes produced so far, including
 // buffered bytes.
-func (e *Encoder) OutputOffset() int64 { return e.flushed + int64(len(e.buf)) }
+func (e *Encoder) OutputOffset() int64 { return e.flushed + int64(e.Buffered()) }
 
 // Buffered returns the number of bytes waiting to be written to the io.Writer.
-func (e *Encoder) Buffered() int { return len(e.buf) }
+func (e *Encoder) Buffered() int {
+	if e.eager {
+		return e.startOff
+	}
+	return len(e.buf)
+}
 
 // StackDepth returns the number of open elements, including one whose start
 // tag has not been written yet.
@@ -210,16 +216,19 @@ func (e *Encoder) flushBuf() error {
 	if e.err != nil {
 		return e.err
 	}
-	if len(e.buf) == 0 {
+	end := e.Buffered()
+	if end == 0 {
 		return nil
 	}
-	n, err := e.write(e.buf)
+	n, err := e.write(e.buf[:end])
+	// Keep the pending start tag and any unwritten tail on a short write.
+	e.buf = append(e.buf[:0], e.buf[n:]...)
+	if e.eager {
+		e.startOff -= n
+	}
 	if err != nil {
-		// keep the unwritten tail so a later Flush could retry; the error is sticky
-		e.buf = append(e.buf[:0], e.buf[n:]...)
 		return e.fail(err)
 	}
-	e.buf = e.buf[:0]
 	return nil
 }
 
@@ -378,9 +387,21 @@ func (e *Encoder) BeginElement(name Name) error {
 	e.tname = name
 	e.tattrs = e.tattrs[:0]
 	e.pbuf = e.pbuf[:0]
-	e.tspaced = false
 	e.tdefNS = false
-	e.stack = append(e.stack, encFrame{nsMark: int32(len(e.binds)), prefMark: int32(len(e.prefixes)), seqMark: int32(e.seq)})
+	f := encFrame{nsMark: int32(len(e.binds)), prefMark: int32(len(e.prefixes)), seqMark: int32(e.seq)}
+	if !e.legacy && name.Space == "" && e.defNS == "" {
+		e.startOff = len(e.buf)
+		parent := e.top()
+		if parent != nil {
+			parent.flags |= fChild
+		}
+		e.indentOpen(len(e.stack), parent)
+		e.buf = append(e.buf, '<')
+		e.buf = appendShortString(e.buf, name.Local)
+		e.eager = true
+		f.name, f.qOff = name.Local, int32(len(e.arena))
+	}
+	e.stack = append(e.stack, f)
 	return nil
 }
 
@@ -426,14 +447,29 @@ func (e *Encoder) attr(name Name, value []byte, rawStr string, haveStr bool) err
 		if isDeclName(name) && name.Local == "xmlns" && len(value) != 0 && e.tname.Space == "" {
 			return e.failf("element <%s> has no namespace and cannot declare the default namespace %q", e.tname.Local, value)
 		}
-		if e.duplicateAttr(name) {
+		if len(e.tattrs) != 0 && e.duplicateAttr(name) {
 			return e.failf("duplicate attribute %q", name.Local)
 		}
 	}
-	a := encAttr{name: name, vs: len(e.pbuf)}
-	if name.Space != "" {
-		e.tspaced = true
+	if e.eager {
+		if name.Space == "" {
+			e.buf = append(e.buf, ' ')
+			e.buf = appendShortString(e.buf, name.Local)
+			e.buf = append(e.buf, '=', '"')
+			// Relative spans survive a Flush of the preceding output.
+			start := len(e.buf) - e.startOff
+			var err error
+			e.buf, err = e.escapeInto(e.buf, value, escAttr, 0)
+			if err != nil {
+				return e.fail(err)
+			}
+			e.tattrs = append(e.tattrs, encAttr{name: name, vs: start, ve: len(e.buf) - e.startOff})
+			e.buf = append(e.buf, '"')
+			return nil
+		}
+		e.deferStart()
 	}
+	a := encAttr{name: name, vs: len(e.pbuf)}
 	var err error
 	mode := escAttr
 	if e.legacy {
@@ -462,6 +498,17 @@ func (e *Encoder) attr(name Name, value []byte, rawStr string, haveStr bool) err
 	}
 	e.tattrs = append(e.tattrs, a)
 	return nil
+}
+
+// A late namespace declaration or indentation change can rewrite the tag.
+// Keep escaped values at their existing offsets relative to startOff.
+func (e *Encoder) deferStart() {
+	if len(e.tattrs) != 0 {
+		e.pbuf = append(e.pbuf, e.buf[e.startOff:]...)
+	}
+	e.buf = e.buf[:e.startOff]
+	e.stack[len(e.stack)-1].name = ""
+	e.eager = false
 }
 
 const encAttrSetMin = 32
@@ -658,6 +705,14 @@ func genPrefix(n int) string {
 // flushStart writes the pending start tag. selfClose ends it with "/>".
 func (e *Encoder) flushStart(selfClose bool) error {
 	e.inStart = false
+	if e.eager {
+		e.eager = false
+		if selfClose {
+			e.buf = append(e.buf, '/')
+		}
+		e.buf = append(e.buf, '>')
+		return e.maybeFlush()
+	}
 	f := &e.stack[len(e.stack)-1]
 	var parent *encFrame
 	if len(e.stack) > 1 {
@@ -678,28 +733,6 @@ func (e *Encoder) flushStart(selfClose bool) error {
 }
 
 func (e *Encoder) startV2(f *encFrame, selfClose bool) error {
-	if !e.tspaced && e.tname.Space == "" && e.defNS == "" {
-		// no namespaces involved: nothing to resolve or declare
-		name := e.tname.Local
-		f.qOff = int32(len(e.arena))
-		f.name = name
-		e.buf = append(e.buf, '<')
-		e.buf = appendShortString(e.buf, name)
-		for i := range e.tattrs {
-			a := &e.tattrs[i]
-			e.buf = append(e.buf, ' ')
-			e.buf = appendShortString(e.buf, a.name.Local)
-			e.buf = append(e.buf, '=', '"')
-			e.buf = appendShort(e.buf, e.pbuf[a.vs:a.ve])
-			e.buf = append(e.buf, '"')
-		}
-		if selfClose {
-			e.buf = append(e.buf, '/', '>')
-		} else {
-			e.buf = append(e.buf, '>')
-		}
-		return nil
-	}
 	e.autos = e.autos[:0]
 	// explicit declarations first: they decide the prefixes
 	declDef := false
@@ -1504,6 +1537,9 @@ func appendShortString(dst []byte, s string) []byte {
 // Indent sets the indentation of an Encoder that is already created. See
 // WithIndent.
 func (e *Encoder) Indent(prefix, unit string) {
+	if e.eager {
+		e.deferStart()
+	}
 	e.ipre, e.iunit = prefix, unit
 	e.indentOn = prefix != "" || unit != ""
 }

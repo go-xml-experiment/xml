@@ -558,3 +558,47 @@ func TestPendingNamespace(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestFlushPendingChild(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		var b bytes.Buffer
+		e := NewEncoder(&b, WithIndent("", "  "))
+		e.BeginElement(Name{Local: "r"})
+		e.BeginElement(Name{Local: "a"})
+		value := []byte("<&")
+		e.AttrBytes(Name{Local: "x"}, value)
+		value[0] = '!'
+		if e.Buffered() != 3 {
+			t.Fatalf("buffered %d bytes", e.Buffered())
+		}
+		for range 2 {
+			if err := e.Flush(); err != nil || b.String() != "<r>" || e.OutputOffset() != 3 || e.Buffered() != 0 {
+				t.Fatalf("flush: %q, %v", b.String(), err)
+			}
+		}
+		e.Attr(Name{Local: "z"}, "2")
+		want := `<a x="&lt;&amp;" z="2"/>`
+		if late {
+			e.Attr(Name{Space: "urn:x", Local: "y"}, "1")
+			e.Attr(Name{Space: XMLNSNamespace, Local: "p"}, "urn:x")
+			want = `<a xmlns:p="urn:x" x="&lt;&amp;" z="2" p:y="1"/>`
+		}
+		e.EndElement()
+		e.EndElement()
+		if err := e.Close(); err != nil || b.String() != "<r>\n  "+want+"\n</r>" {
+			t.Fatalf("late=%v: %q, %v", late, b.String(), err)
+		}
+	}
+}
+
+func TestIndentPendingStart(t *testing.T) {
+	got := encode(t, nil, func(e *Encoder) error {
+		e.BeginElement(Name{Local: "a"})
+		e.Attr(Name{Local: "x"}, "&")
+		e.Indent("  ", "  ")
+		return e.EndElement()
+	})
+	if got != `  <a x="&amp;"/>` {
+		t.Fatal(got)
+	}
+}
