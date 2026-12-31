@@ -12,8 +12,8 @@
 // The ordinary xmltext encoder always checks names with fifth-edition rules;
 // decoding options do not change encoding. The v1 encoder is an exception:
 // it skips XML Name validation for element and attribute names, but checks
-// processing-instruction targets with these legacy tables. Its generated
-// attribute prefixes still use xmltext's fifth-edition validation.
+// processing-instruction targets and derived attribute prefixes with these
+// legacy tables.
 package xmlname
 
 import (
