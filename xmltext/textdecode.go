@@ -83,6 +83,9 @@ func (d *Decoder) scanText(body []byte, at int, bracket, amps bool) (int, error)
 //
 //go:noinline
 func (d *Decoder) charProblem(body []byte, i, at int, fl uint8) error {
+	if d.pendChar != nil {
+		return nil
+	}
 	bracket, amps, ctl := fl&1 != 0, fl&2 != 0, fl&4 != 0
 	var msg string
 	if ctl {
@@ -224,7 +227,9 @@ func (d *Decoder) decodeFused(dst, body []byte, from, at int, kind decodeKind) (
 					dst = utf8.AppendRune(dst, r)
 				} else if d.perm && r >= 0 {
 					// encoding/xml reports forbidden characters at the end of the run.
-					d.deferChar(d.syntaxErr(d.charErrAt(at, i, len(body), bracket, amps), "illegal character code "+hexRune(r)))
+					if d.pendChar == nil {
+						d.deferChar(d.syntaxErr(d.charErrAt(at, i, len(body), bracket, amps), "illegal character code "+hexRune(r)))
+					}
 				} else {
 					ok = false
 				}

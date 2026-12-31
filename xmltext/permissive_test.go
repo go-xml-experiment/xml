@@ -268,3 +268,21 @@ func (c ruleCase) mode() int {
 	}
 	return 1
 }
+
+func TestFirstBadCharacter(t *testing.T) {
+	for _, bad := range []string{"\x01", "&#1;"} {
+		in := []byte("<r>\x02" + strings.Repeat(bad, 1000) + "\n</r>")
+		allocs := testing.AllocsPerRun(3, func() {
+			d := NewDecoderBytes(in, Permissive(true))
+			if _, err := d.ReadToken(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := d.ReadToken(); err == nil || !strings.Contains(err.Error(), "U+0002") {
+				t.Fatalf("first character error: %v", err)
+			}
+		})
+		if allocs > 100 {
+			t.Errorf("%q: %.0f allocations", bad, allocs)
+		}
+	}
+}
