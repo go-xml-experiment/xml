@@ -85,6 +85,7 @@ type Options struct {
 // LegacyDecoder supplies settings owned by v1. xmltext observes changes at
 // token and Reader boundaries without resetting stream or capture state.
 type LegacyDecoder struct {
+	CharsetSource interface{ CharsetInput(int64) io.Reader }
 	Strict        *bool
 	Entity        *map[string]string
 	CharsetReader *func(string, io.Reader) (io.Reader, error)

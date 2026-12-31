@@ -38,43 +38,7 @@ const maxLegacyScratch = 4 << 10
 
 func init() {
 	xmllegacy.Marshal = legacyMarshal
-	xmllegacy.StructFields = legacyStructFields
 	xmllegacy.Unmarshal = legacyUnmarshal
-}
-
-// legacyStructFields exports the fields encoding/xml unmarshals with, so
-// that its Marshal and Unmarshal share one set of rules.
-func legacyStructFields(t reflect.Type) (*xmllegacy.Field, []xmllegacy.Field, error) {
-	sf, err := cachedStructFields(t, true)
-	if err != nil {
-		return nil, nil, err
-	}
-	conv := func(f *field) xmllegacy.Field {
-		var fl uint8
-		for _, b := range [...]struct {
-			v2 fieldFlags
-			v1 uint8
-		}{
-			{fElement, xmllegacy.FElement}, {fAttr, xmllegacy.FAttr}, {fCDATA, xmllegacy.FCDATA},
-			{fCharData, xmllegacy.FCharData}, {fInnerXML, xmllegacy.FInnerXML}, {fComment, xmllegacy.FComment},
-			{fAny, xmllegacy.FAny}, {fOmitEmpty, xmllegacy.FOmitEmpty},
-		} {
-			if f.flags&b.v2 != 0 {
-				fl |= b.v1
-			}
-		}
-		return xmllegacy.Field{Index: f.index, Name: f.name, Parents: f.parents, Flags: fl}
-	}
-	var xn *xmllegacy.Field
-	if sf.xmlname != nil {
-		x := conv(sf.xmlname)
-		xn = &x
-	}
-	fields := make([]xmllegacy.Field, len(sf.list))
-	for i := range sf.list {
-		fields[i] = conv(&sf.list[i])
-	}
-	return xn, fields, nil
 }
 
 var noFields = structFields{anyAttr: -1, anyElem: -1, chardata: -1, comment: -1, innerxml: -1, legacy: true}

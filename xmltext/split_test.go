@@ -617,3 +617,19 @@ func TestSplitRoundTripKeepsSections(t *testing.T) {
 		}
 	}
 }
+
+func TestSplitMalformedReference(t *testing.T) {
+	for _, prefix := range []string{"AT&T ", "&" + strings.Repeat("x", textWindow) + " ", "&#123z", "&한글 ", "&한글\u3000"} {
+		body := prefix + strings.Repeat("x", 3*textWindow)
+		for _, opt := range []Options{Loose(true), AllowUnknownEntities(true)} {
+			d := NewDecoder(strings.NewReader("<r>"+body+"</r>"), opt, SplitText(true), MaxTokenSize(2*textWindow))
+			got, err := record(d)
+			if err != nil {
+				t.Fatalf("%.8q: %v", prefix, err)
+			}
+			if merged := mergePieces(got); len(merged) != 3 || merged[1].s != body {
+				t.Errorf("%.8q: text changed", prefix)
+			}
+		}
+	}
+}

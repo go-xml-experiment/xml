@@ -147,6 +147,8 @@ func NewEncoder(w io.Writer, opts ...Options) *Encoder {
 }
 
 // Reset discards all state and starts writing to w, reusing memory.
+// Reset may retain strings from the previous document. Call Release first
+// to drop those references and discard large buffers.
 func (e *Encoder) Reset(w io.Writer, opts ...Options) {
 	o := xmlopts.Join(opts...)
 	*e = Encoder{
@@ -217,14 +219,7 @@ func (e *Encoder) flushBuf() error {
 	if len(e.buf) == 0 {
 		return nil
 	}
-	n, err := e.w.Write(e.buf)
-	if err == nil && n < len(e.buf) {
-		err = io.ErrShortWrite
-	}
-	if n > len(e.buf) || n < 0 {
-		n = 0
-	}
-	e.flushed += int64(n)
+	n, err := e.write(e.buf)
 	if err != nil {
 		// keep the unwritten tail so a later Flush could retry; the error is sticky
 		e.buf = append(e.buf[:0], e.buf[n:]...)
@@ -232,6 +227,18 @@ func (e *Encoder) flushBuf() error {
 	}
 	e.buf = e.buf[:0]
 	return nil
+}
+
+func (e *Encoder) write(b []byte) (int, error) {
+	n, err := e.w.Write(b)
+	if n > len(b) || n < 0 {
+		n = 0
+	}
+	if err == nil && n < len(b) {
+		err = io.ErrShortWrite
+	}
+	e.flushed += int64(n)
+	return n, err
 }
 
 func (e *Encoder) maybeFlush() error {
@@ -1312,6 +1319,33 @@ func (e *Encoder) text(b []byte, mode int) error {
 	if len(b) == 0 {
 		return e.maybeFlush() // Keep trailing brackets across empty writes.
 	}
+	for off := 0; ; {
+		n := chunkLen(b, e.limit)
+		if err := e.textPiece(b[:n], mode, off); err != nil || n == len(b) {
+			return err
+		}
+		b = b[n:]
+		off += n
+	}
+}
+
+// chunkLen keeps a UTF-8 sequence together even for tiny buffer sizes.
+func chunkLen(b []byte, limit int) int {
+	if len(b) <= limit {
+		return len(b)
+	}
+	if utf8.RuneStart(b[limit]) {
+		return limit
+	}
+	n := limit
+	for n > 0 && limit-n < utf8.UTFMax-1 && !utf8.RuneStart(b[n]) {
+		n--
+	}
+	_, width := utf8.DecodeRune(b[n:])
+	return max(limit, n+width)
+}
+
+func (e *Encoder) textPiece(b []byte, mode, off int) error {
 	carry := 0
 	if e.rbEnd == e.OutputOffset() {
 		carry = e.rb
@@ -1321,6 +1355,10 @@ func (e *Encoder) text(b []byte, mode int) error {
 	} else {
 		var err error
 		e.buf, err = e.escapeInto(e.buf, b, mode, carry)
+		if c, ok := err.(charError); ok {
+			c.off += off
+			return e.fail(c)
+		}
 		if err != nil {
 			return e.fail(err)
 		}
@@ -1328,10 +1366,7 @@ func (e *Encoder) text(b []byte, mode int) error {
 	e.rb, e.rbEnd = 0, e.OutputOffset()
 	if n := len(b); b[n-1] == ']' {
 		e.rb = 1
-		if n > 1 && b[n-2] == ']' || carry == 1 && n == 1 {
-			e.rb = 2
-		}
-		if carry == 2 {
+		if n > 1 && b[n-2] == ']' || carry >= 1 && n == 1 {
 			e.rb = 2
 		}
 	}
@@ -1369,6 +1404,21 @@ func (e *Encoder) cdata(b []byte, partial bool) error {
 			return e.fail(err)
 		}
 	}
+	for len(b) > e.limit {
+		n := chunkLen(b, e.limit)
+		if n == len(b) {
+			break
+		}
+		if err := e.cdataPiece(b[:n], true); err != nil {
+			return err
+		}
+		b = b[n:]
+	}
+	return e.cdataPiece(b, partial)
+}
+
+func (e *Encoder) cdataPiece(b []byte, partial bool) error {
+	open := e.cdOpen
 	tail := e.cdTail
 	if open {
 		switch {
@@ -1554,6 +1604,13 @@ func (e *Encoder) WriteRaw(b []byte) error {
 	}
 	if f := e.top(); f != nil {
 		f.flags |= fText
+	}
+	if len(b) >= e.limit {
+		if err := e.flushBuf(); err != nil {
+			return err
+		}
+		_, err := e.write(b)
+		return e.fail(err)
 	}
 	e.buf = append(e.buf, b...)
 	return e.maybeFlush()

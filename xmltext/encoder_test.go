@@ -171,6 +171,10 @@ func TestEncoderWriteErrors(t *testing.T) {
 	if e.EndElement() != err {
 		t.Fatal("write error not sticky")
 	}
+	e = NewEncoder(&shortWriter{}, BufferSize(4))
+	if err := e.WriteRaw([]byte("abcdefgh")); err == nil || e.Flush() != err || e.OutputOffset() != 4 {
+		t.Fatalf("short raw write: offset %d, err %v", e.OutputOffset(), err)
+	}
 }
 
 func TestEncoderIndent(t *testing.T) {
@@ -495,5 +499,40 @@ func TestEmptyTextKeepsTrailingBrackets(t *testing.T) {
 	})
 	if got != "<r>]]&gt;]]&gt;</r>" {
 		t.Fatalf("got %s", got)
+	}
+}
+
+func TestTextBracketCarry(t *testing.T) {
+	got := encode(t, []Options{AllowFragments(true)}, func(e *Encoder) error {
+		e.Text("]]")
+		e.Text("a]")
+		return e.Text(">")
+	})
+	if got != "]]a]>" {
+		t.Fatal(got)
+	}
+}
+
+func TestLargeWrites(t *testing.T) {
+	b := []byte(strings.Repeat("한]]>&", 10000))
+	for _, write := range []func(*Encoder, []byte) error{(*Encoder).TextBytes, (*Encoder).CData, (*Encoder).WriteRaw} {
+		run := func(limit int) string {
+			var out bytes.Buffer
+			e := NewEncoder(&out, AllowFragments(true), BufferSize(limit))
+			if err := write(e, b); err != nil {
+				t.Fatal(err)
+			}
+			if err := e.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if cap(e.buf) > max(64, 16*limit) || e.OutputOffset() != int64(out.Len()) {
+				t.Errorf("capacity %d, offset %d, length %d", cap(e.buf), e.OutputOffset(), out.Len())
+			}
+			return out.String()
+		}
+		want := run(len(b) + 1)
+		if run(127) != want || run(1) != want {
+			t.Fatal("chunking changed output")
+		}
 	}
 }

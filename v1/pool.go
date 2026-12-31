@@ -11,6 +11,7 @@ import (
 	"unsafe"
 
 	"github.com/go-xml-experiment/xml/internal/xmlopts"
+	"github.com/go-xml-experiment/xml/xmltext"
 )
 
 // Unmarshal, Marshal and MarshalIndent reuse state only while it remains private.
@@ -152,7 +153,11 @@ func putEncoder(st *encoderState) (retained int) {
 	if p.hookExposed {
 		return 0
 	}
+	// legacyMarshal has already cleared caller data from its scratch state.
+	slot := xmltext.Internal.Export(&xmlopts.AllowInternalUse).EncoderState(p.enc)
+	scratch := *slot
 	retained += p.enc.Release()
+	*slot = scratch
 	clear(p.tags[:cap(p.tags)])
 	p.tags, p.closed = p.tags[:0], false
 	// Keep a buffer larger than 4 KiB only if it is sufficiently used: one

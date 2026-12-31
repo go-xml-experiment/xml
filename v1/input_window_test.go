@@ -172,3 +172,38 @@ func BenchmarkMemReaderFirstToken(b *testing.B) {
 		}
 	}
 }
+
+func TestCharsetReaderPosition(t *testing.T) {
+	for _, rk := range readerKinds {
+		t.Run(rk.name, func(t *testing.T) {
+			r, left := rk.make("<?xml version=\"1.0\" encoding=\"latin1\"?><r>\xe9</r>tail")
+			d := NewDecoder(r)
+			d.CharsetReader = func(_ string, in io.Reader) (io.Reader, error) {
+				return &latinReader{ByteReader: in.(io.ByteReader)}, nil
+			}
+			var got string
+			if err := d.Decode(&got); err != nil || got != "é" || left() != 4 {
+				t.Fatalf("got %q, %v, %d bytes left", got, err, left())
+			}
+		})
+	}
+}
+
+type latinReader struct {
+	io.ByteReader
+	pending bool
+}
+
+func (r *latinReader) ReadByte() (byte, error) {
+	if r.pending {
+		r.pending = false
+		return 0xa9, nil
+	}
+	c, err := r.ByteReader.ReadByte()
+	if c == 0xe9 {
+		r.pending = true
+		return 0xc3, nil
+	}
+	return c, err
+}
+func (r *latinReader) Read(b []byte) (int, error) { return byteAtATime{r}.Read(b) }

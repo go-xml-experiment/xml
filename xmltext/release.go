@@ -17,6 +17,7 @@ import (
 // value is kept for reuse.
 const maxRetained = 64 << 10
 
+var errReleasedEncoder = errors.New("xmltext: use of released Encoder")
 var errReleased = errors.New("xmltext: use of released Decoder")
 
 // keepBytes returns b emptied, or nil if it is larger than maxRetained.
@@ -115,6 +116,8 @@ func (e *Encoder) Release() (retained int) {
 	e.prefixes = keepClear(e.prefixes)
 	e.akeys = keepClear(e.akeys)
 	e.Reset(nil)
+	e.user = nil
+	e.err = errReleasedEncoder
 	return sizeOf(e.buf) + sizeOf(e.pbuf) + sizeOf(e.arena) + sizeOf(e.tattrs) +
 		sizeOf(e.stack) + sizeOf(e.binds) + sizeOf(e.autos) + sizeOf(e.prefixes) + sizeOf(e.akeys)
 }

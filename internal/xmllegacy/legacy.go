@@ -65,31 +65,6 @@ var V1 *Hooks
 // owner is the encoding/xml Encoder, passed back to the hooks.
 var Marshal func(enc *xmltext.Encoder, owner any, v reflect.Value, start *Start) error
 
-// Field is a struct field as encoding/xml sees it, from StructFields.
-type Field struct {
-	Index   []int
-	Name    xmltext.Name // Space is the namespace from the tag
-	Parents []string
-	Flags   uint8 // of F*
-}
-
-// Field flags.
-const (
-	FElement uint8 = 1 << iota
-	FAttr
-	FCDATA
-	FCharData
-	FInnerXML
-	FComment
-	FAny
-	FOmitEmpty
-)
-
-// StructFields is set by the v2 package. It returns the XMLName field and
-// the other fields of struct type t under the rules of encoding/xml, which
-// the v2 package also marshals with.
-var StructFields func(t reflect.Type) (xmlname *Field, fields []Field, err error)
-
 // TokenSource is what the v2 package reads an element from when it
 // unmarshals: an xmltext.Decoder, or an encoding/xml Decoder with its own
 // nesting and name space rules. Names are namespace-resolved.

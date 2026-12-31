@@ -467,24 +467,39 @@ func (us *unmarshalState) parseTextWith(b []byte, va addressableValue, a *arshal
 // through its end tag and returns its character data, in a buffer from
 // takeBuf. Child elements are skipped.
 func (us *unmarshalState) readText() ([]byte, error) {
-	b := us.takeBuf()
+	b, _, err := us.readTextBytes(false)
+	return b, err
+}
+
+// readTextBytes lets built-in parsers borrow a single text token. Only
+// scratch belongs to the pool. User callbacks always get a private copy.
+func (us *unmarshalState) readTextBytes(borrow bool) (text, scratch []byte, err error) {
+	var b []byte
 	depth := 0
 	for {
 		k, err := us.next()
 		if err != nil {
 			us.putBuf(b)
-			return nil, err
+			return nil, nil, err
 		}
 		switch k {
 		case xmltext.StartElement:
 			depth++
 		case xmltext.EndElement:
 			if depth == 0 {
-				return b, nil
+				return b, b, nil
 			}
 			depth--
 		case xmltext.Text, xmltext.CData:
 			if depth == 0 {
+				if borrow && b == nil && us.dec != nil && export.BufferedEnd(us.dec) {
+					text := us.text()
+					_, err := us.next()
+					return text, nil, err
+				}
+				if b == nil {
+					b = us.takeBuf()
+				}
 				b = append(b, us.text()...)
 			}
 		}

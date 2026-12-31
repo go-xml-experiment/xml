@@ -128,12 +128,12 @@ func makeTextArshaler(t reflect.Type,
 	}
 	wrapElement(a, t)
 	a.unmarshal = func(us *unmarshalState, va addressableValue) error {
-		b, err := us.readText()
+		b, scratch, err := us.readTextBytes(true)
 		if err != nil {
 			return err
 		}
 		err = parseText(us, b, va)
-		us.putBuf(b)
+		us.putBuf(scratch)
 		if err != nil {
 			return newUnmarshalError(us, xmltext.Name{}, t, err)
 		}
@@ -463,11 +463,12 @@ func isAttrType(t reflect.Type) bool {
 }
 
 func getName(v reflect.Value) xmltext.Name {
-	return v.Convert(nameType).Interface().(xmltext.Name)
+	return xmltext.Name{Space: v.Field(0).String(), Local: v.Field(1).String()}
 }
 
 func setName(v reflect.Value, n xmltext.Name) {
-	v.Set(reflect.ValueOf(n).Convert(v.Type()))
+	v.Field(0).SetString(n.Space)
+	v.Field(1).SetString(n.Local)
 }
 
 func getAttr(v reflect.Value) xmltext.Attr {
@@ -567,6 +568,10 @@ func (ms *marshalState) marshalStruct(sf *structFields, va addressableValue) err
 
 func (ms *marshalState) marshalFields(sf *structFields, va addressableValue) error {
 	enc := ms.enc
+	// Reserve preserved prefixes before the encoder generates any.
+	if err := ms.marshalAnyAttr(sf, va, true); err != nil {
+		return err
+	}
 	for _, i := range sf.attrs {
 		f := &sf.list[i]
 		fv, ok := fieldValue(va, f.index, false)
@@ -591,13 +596,8 @@ func (ms *marshalState) marshalFields(sf *structFields, va addressableValue) err
 			return err
 		}
 	}
-	if sf.anyAttr >= 0 {
-		f := &sf.list[sf.anyAttr]
-		if fv, ok := fieldValue(va, f.index, false); ok {
-			if err := ms.marshalAnyAttr(f, fv); err != nil {
-				return err
-			}
-		}
+	if err := ms.marshalAnyAttr(sf, va, false); err != nil {
+		return err
 	}
 
 	// The content, in field order. Fields with a parent chain share the
@@ -708,15 +708,23 @@ func (ms *marshalState) appendRawText(fv addressableValue) ([]byte, error) {
 	return b, err
 }
 
-func (ms *marshalState) marshalAnyAttr(f *field, fv addressableValue) error {
+func (ms *marshalState) marshalAnyAttr(sf *structFields, va addressableValue, declarations bool) error {
+	if sf.anyAttr < 0 {
+		return nil
+	}
+	f := &sf.list[sf.anyAttr]
+	fv, ok := fieldValue(va, f.index, false)
+	if !ok {
+		return nil
+	}
 	switch {
 	case isAttrType(f.typ):
-		if a := getAttr(fv.Value); a.Name.Local != "" && !ms.skipDecl(a) {
+		if a := getAttr(fv.Value); a.Name.Local != "" && isNSDecl(a.Name) == declarations && !ms.skipDecl(a) {
 			return ms.enc.Attr(a.Name, a.Value)
 		}
 	case f.typ.Kind() == reflect.Slice && isAttrType(f.typ.Elem()):
 		for i := range fv.Len() {
-			if a := getAttr(fv.Index(i)); a.Name.Local != "" && !ms.skipDecl(a) {
+			if a := getAttr(fv.Index(i)); a.Name.Local != "" && isNSDecl(a.Name) == declarations && !ms.skipDecl(a) {
 				if err := ms.enc.Attr(a.Name, a.Value); err != nil {
 					return err
 				}

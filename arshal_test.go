@@ -788,3 +788,36 @@ func TestCallbackElementBoundary(t *testing.T) {
 		}
 	}
 }
+
+func TestAnyAttrNamespaceOrder(t *testing.T) {
+	for _, in := range []string{
+		`<root xmlns:p="urn:x" p:a="1"/>`,
+		`<root xmlns:ns1="urn:y" xmlns:p="urn:x" p:a="1" ns1:b="2"/>`,
+	} {
+		var v struct {
+			XMLName xmltext.Name   `xml:"root"`
+			A       string         `xml:"urn:x a,attr"`
+			Rest    []xmltext.Attr `xml:",any,attr"`
+		}
+		if err := Unmarshal([]byte(in), &v); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := Marshal(v); err != nil || string(got) != in {
+			t.Errorf("Marshal = %s, %v; want %s", got, err, in)
+		}
+	}
+}
+
+func TestLeafText(t *testing.T) {
+	for _, body := range []string{"a&amp;b", "<![CDATA[a&b]]>", "a<skip/>&amp;b"} {
+		var got string
+		in := "<r>" + body + "</r>"
+		if err := Unmarshal([]byte(in), &got); err != nil || got != "a&b" {
+			t.Fatalf("%s: %q, %v", in, got, err)
+		}
+	}
+	got := "unchanged"
+	if err := Unmarshal([]byte("<r>text</wrong>"), &got); err == nil || got != "unchanged" {
+		t.Fatalf("bad end tag: %q, %v", got, err)
+	}
+}

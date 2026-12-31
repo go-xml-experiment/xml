@@ -16,7 +16,10 @@ import (
 // buffer on the next decoder operation, not overwrite this unread input.
 func (d *Decoder) openCharset(label string, unreadAt int) (io.Reader, error) {
 	var input io.Reader = bytes.NewReader(d.buf[unreadAt:])
-	if d.rerr != nil {
+	legacy := d.opts.LegacyDecoder
+	if legacy != nil && legacy.CharsetSource != nil {
+		input = legacy.CharsetSource.CharsetInput(d.base + int64(unreadAt))
+	} else if d.rerr != nil {
 		input = io.MultiReader(input, charsetErrorReader{d.rerr})
 	} else if !d.eof && d.r != nil {
 		input = io.MultiReader(input, d.r)
@@ -33,15 +36,21 @@ func (d *Decoder) openCharset(label string, unreadAt int) (io.Reader, error) {
 		panic("CharsetReader returned a nil Reader for charset " + label)
 	}
 	if rb, ok := r.(io.ByteReader); ok {
-		return charsetByteReader{rb}, nil
+		return charsetByteReader{rb, legacy != nil}, nil
 	}
 	return r, nil
 }
 
 // Legacy prefers ReadByte when the converted reader supplies it.
-type charsetByteReader struct{ io.ByteReader }
+type charsetByteReader struct {
+	io.ByteReader
+	single bool
+}
 
 func (r charsetByteReader) Read(p []byte) (int, error) {
+	if r.single && len(p) > 1 {
+		p = p[:1]
+	}
 	for i := range p {
 		b, err := r.ReadByte()
 		if err != nil {

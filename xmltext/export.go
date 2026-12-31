@@ -4,7 +4,11 @@
 
 package xmltext
 
-import "github.com/go-xml-experiment/xml/internal/xmlopts"
+import (
+	"bytes"
+
+	"github.com/go-xml-experiment/xml/internal/xmlopts"
+)
 
 // Internal is for internal use only.
 // This is exempt from the Go compatibility agreement.
@@ -43,6 +47,16 @@ func (export) OpenDepth(d *Decoder) int {
 		return len(d.stack) - 1
 	}
 	return len(d.stack)
+}
+
+// BufferedEnd reports whether ReadToken can consume an end tag without
+// refilling the input or overwriting the current text bytes.
+func (export) BufferedEnd(d *Decoder) bool {
+	if d.bi < d.bn {
+		return d.bnd[d.bi].kind == EndElement
+	}
+	b := d.buf[d.pos:]
+	return !d.partial && len(b) >= 4 && b[0] == '<' && b[1] == '/' && bytes.IndexByte(b[2:], '>') >= 0
 }
 
 // RawDecl reports, for a Decoder with RawNesting, whether the last start

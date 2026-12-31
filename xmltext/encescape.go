@@ -72,18 +72,15 @@ func (e *Encoder) escapeInto(dst, s []byte, mode int, carry int) ([]byte, error)
 	tab := &escTable[mode]
 	replace := mode >= escLegText || e.replace && mode != escNS
 	last := 0
-	kernelAt := 0 // do not retry the vector kernel before this index (dense non-ASCII text)
+	kernelAt := 0 // do not retry the vector kernel before this index
 	for i := 0; i < len(s); {
-		if i >= kernelAt && len(s)-i >= 16 {
+		if i >= kernelAt && len(s)-i >= 16 && s[i] < utf8.RuneSelf {
 			if n := escPrefix(s[i:]); n > 0 {
 				i += n
 				if n < 16 {
 					kernelAt = i + 8 // an escape is close by: dense escapes are cheaper bytewise
 				}
 				continue
-			}
-			if s[i] >= 0x80 {
-				kernelAt = i + 16 // dense non-ASCII: do not pay the call per character
 			}
 		}
 		c := s[i]

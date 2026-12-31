@@ -228,25 +228,19 @@ func checkedFlag(first int) uint8 {
 func (e *t0Engine) splitText(b []byte, final bool) (int, int) {
 	st := &e.st
 	if st.heldEntity {
-		from := st.from
-		lt := bytes.IndexByte(b[from:], '<')
-		semi := bytes.IndexByte(b[from:], ';')
-		if lt >= 0 && (semi < 0 || lt < semi) {
-			return from + lt, scanOK
-		}
-		if semi >= 0 {
-			end := from + semi + 1
-			if end == len(b) && !final {
-				return 0, scanNeed // whether the run goes on depends on the next byte
+		end := st.from
+		if b[end-1] != ';' {
+			end = refPrefix(b, end)
+			if end < len(b) && b[end] == ';' {
+				end++
 			}
-			e.partial = end < len(b) && b[end] != '<'
-			return end, scanOK
 		}
-		if final {
-			return len(b), scanOK
+		if !final && !utf8.FullRune(b[end:]) {
+			st.from = end
+			return 0, scanNeed
 		}
-		st.from = len(b)
-		return 0, scanNeed
+		e.partial = end < len(b) && b[end] != '<'
+		return end, scanOK
 	}
 	limit := e.textLimit
 	until := len(b)
@@ -270,7 +264,7 @@ func (e *t0Engine) splitText(b []byte, final bool) (int, int) {
 	}
 	if b[0] == '&' {
 		e.dirty = true
-		st.heldEntity, st.from = true, limit
+		st.heldEntity, st.from = true, 1
 		return e.splitText(b, final)
 	}
 	return 0, scanNeed
@@ -313,6 +307,30 @@ func (e *t0Engine) tooBig(kind Kind) string {
 	return "token exceeds MaxTokenSize"
 }
 
+// refPrefix resumes scanning a possible reference at i, stopping before
+// the semicolon or the first byte that cannot belong to the reference.
+func refPrefix(b []byte, i int) int {
+	if len(b) > 1 && b[1] == '#' {
+		hex := len(b) > 2 && b[2] == 'x'
+		i = max(i, 2)
+		if hex {
+			i = max(i, 3)
+		}
+		for i < len(b) && ('0' <= b[i] && b[i] <= '9' || hex && 'a' <= b[i]|0x20 && b[i]|0x20 <= 'f') {
+			i++
+		}
+	} else {
+		for i < len(b) {
+			r, n := utf8.DecodeRune(b[i:])
+			if r == utf8.RuneError && n == 1 || i == 1 && !isNameStartRune(r) || !isNameRune(r) {
+				break
+			}
+			i += n
+		}
+	}
+	return i
+}
+
 // safeEnd is where the piece b[:len(b)] of a text run (refs) or CDATA section
 // may end. It retains incomplete references (text only), UTF-8 sequences and
 // CRLF, and the last two ']' bytes, so validation of a following "]]>" never
@@ -326,14 +344,15 @@ func safeEnd(b []byte, refs bool) int {
 	if !utf8.FullRune(b[start:end]) {
 		end = start
 	}
+	runeEnd := end
 	for n := 0; n < 2 && end > 0 && b[end-1] == ']'; n++ {
 		end--
 	}
 	if end > 0 && b[end-1] == '\r' {
 		end--
 	}
-	if refs {
-		if amp := lastIndexByte(b[:end], '&'); amp >= 0 && bytes.IndexByte(b[amp:end], ';') < 0 {
+	if refs && end == runeEnd {
+		if amp := lastIndexByte(b[:end], '&'); amp >= 0 && refPrefix(b[amp:end], 1) == end-amp {
 			end = amp
 		}
 	}

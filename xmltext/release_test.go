@@ -234,7 +234,11 @@ func TestEncoderRelease(t *testing.T) {
 			if n == 3 && got.String() != want.String() {
 				t.Errorf("reused encoder wrote %q, want %q", got.String(), want.String())
 			}
+			e.user = &got
 			kept := e.Release()
+			if e.user != nil || e.Flush() == nil || e.Text("x") == nil || e.Close() == nil {
+				t.Fatal("released encoder retained state or accepted a write")
+			}
 			if n == 1000 && kept > 8*maxRetained {
 				t.Errorf("Release kept %d bytes after a big document", kept)
 			}

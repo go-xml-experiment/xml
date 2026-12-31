@@ -224,6 +224,8 @@ func NewDecoderBytes(b []byte, opts ...Options) *Decoder {
 }
 
 // Reset discards all state and starts reading from r, reusing memory.
+// Reset may retain strings from the previous document. Call Release first
+// to drop those references and discard large buffers.
 func (d *Decoder) Reset(r io.Reader, opts ...Options) {
 	if bb, ok := r.(*bytes.Buffer); ok {
 		d.ResetBytes(bb.Bytes(), opts...)

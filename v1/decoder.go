@@ -65,6 +65,18 @@ func (c chunked) Read(p []byte) (int, error) {
 	return c.r.Read(p)
 }
 
+type charsetSource struct{ d *Decoder }
+
+// CharsetInput hands the converter the original reader at the declaration.
+// Subsequent tokenizer offsets count converted bytes and cannot advance it.
+func (s charsetSource) CharsetInput(off int64) io.Reader {
+	d := s.d
+	d.in.commit(off, false)
+	d.in = &byteSource{br: d.src.(io.ByteReader)}
+	d.settings.CharsetSource = nil
+	return d.src
+}
+
 // open creates the tokenizer; mutable public settings remain owned by d.
 func (d *Decoder) open() {
 	d.settings = xmlopts.LegacyDecoder{Strict: &d.Strict, Entity: &d.Entity, CharsetReader: &d.CharsetReader}
@@ -77,6 +89,9 @@ func (d *Decoder) open() {
 		d.in = dataSource{d.data}
 	} else {
 		d.in = newSource(d.src)
+		if _, ok := d.src.(io.ByteReader); ok {
+			d.settings.CharsetSource = charsetSource{d}
+		}
 	}
 	d.xd, d.spare = d.spare, nil // a pooled Decoder brings its tokenizer along
 	if d.xd == nil {
