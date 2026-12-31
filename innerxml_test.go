@@ -45,3 +45,17 @@ func TestNestedInnerXML(t *testing.T) {
 		})
 	}
 }
+
+func TestEmptyInnerXML(t *testing.T) {
+	for _, in := range []string{"<a/>", "<a></a>"} {
+		var n struct {
+			Inner []byte `xml:",innerxml"`
+		}
+		if err := xml.Unmarshal([]byte(in), &n); err != nil {
+			t.Fatal(err)
+		}
+		if n.Inner == nil || len(n.Inner) != 0 {
+			t.Errorf("%s: got %#v, want non-nil empty innerxml", in, n.Inner)
+		}
+	}
+}

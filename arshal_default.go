@@ -1001,7 +1001,11 @@ func (us *unmarshalState) unmarshalFields(sf *structFields, va addressableValue,
 				case fv.Kind() == reflect.String:
 					fv.SetString(string(src.Captured(base, mark)))
 				case fv.Kind() == reflect.Slice && fv.Type().Elem().Kind() == reflect.Uint8:
-					fv.SetBytes(src.Captured(base, mark))
+					raw := src.Captured(base, mark)
+					if raw == nil {
+						raw = []byte{}
+					}
+					fv.SetBytes(raw)
 				}
 			}
 			return nil
