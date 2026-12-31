@@ -8,7 +8,7 @@ An experimental XML module for Go. It provides an `encoding/xml`-shaped package 
 | `github.com/go-xml-experiment/xml` | Use the v2 marshaling API for new code when its stricter semantics fit. |
 | `github.com/go-xml-experiment/xml/xmltext` | Read and write XML tokens without reflection. |
 
-The module requires Go 1.25 or later. It is experimental: it has no tagged v1.0 release, and its APIs may change. `/v1` aims to match `encoding/xml`'s API and behavior, but as a standalone module it requires an import-path change and defines distinct Go types. Its compatibility tests cover specific cases, not every possible input or extension.
+The module requires Go 1.25 or later. It is experimental and has no tagged v1.0 release. Its APIs may change. `/v1` targets the API and behavior of Go 1.28’s `encoding/xml`. It uses a different import path and defines distinct Go types.
 
 On amd64 and arm64, Go 1.28 and later automatically use SIMD to scan XML text and escape output. Build with `-tags=xmlnosimd` to disable this optimization. Earlier Go versions, other architectures, and toolchains with SIMD disabled use the scalar implementation.
 
@@ -16,7 +16,11 @@ On amd64 and arm64, Go 1.28 and later automatically use SIMD to scan XML text an
 
 ### `/v1`: migration from `encoding/xml`
 
-`/v1` provides familiar names such as `Marshal`, `Unmarshal`, `Decoder`, `Encoder`, `Name`, `Attr`, `Token`, `Marshaler`, and `Unmarshaler`. It is implemented on `xmltext` with compatibility behavior, and the repository tests compare tokens, errors, positions, and output with a frozen copy of the standard library implementation.
+The compatibility reference for `/v1` is `encoding/xml` in Go 1.28. We currently check against a frozen copy from Go 1.28rc1. Tests compare tokens, errors, positions, and output. They cannot prove equality for every input or extension.
+
+As in Go 1.28, `EncodeToken` returns an error for a `Comment` containing `--`. Go 1.27 rejected only `-->`.
+
+`/v1` is built on `xmltext`. It provides familiar names such as `Marshal`, `Unmarshal`, `Decoder`, `Encoder`, `Name`, `Attr`, `Token`, `Marshaler`, and `Unmarshaler`.
 
 For standalone use, change the import:
 
@@ -26,7 +30,7 @@ import xml "github.com/go-xml-experiment/xml/v1"
 
 The API shapes are similar, but the types are distinct. For example, `/v1`.Name and `encoding/xml`.Name are different types, and a custom method accepting `*encoding/xml.Decoder` does not implement `/v1`.Unmarshaler, which requires `*v1.Decoder`. Dependencies that expose standard-library XML types may need coordinated migration. Passing token values between the packages also requires conversion.
 
-Use `/v1` when migrating existing code that depends on the `encoding/xml` API. For new code, prefer the root v2 API when its stricter namespace matching and validation are appropriate. Compatibility tests cover specific cases; they do not establish complete equivalence for every input or extension.
+Use `/v1` when migrating existing code that depends on the `encoding/xml` API. For new code, prefer the root v2 API when its stricter namespace matching and validation are appropriate.
 
 ### Root package: semantic marshal and unmarshal
 
