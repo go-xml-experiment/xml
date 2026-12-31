@@ -968,3 +968,9 @@ func TestGenericElementName(t *testing.T) {
 		t.Fatalf("got %q, %v", b, err)
 	}
 }
+
+func TestMarshalWriteNil(t *testing.T) {
+	if err := MarshalWrite(nil, 1); err == nil {
+		t.Fatal("expected nil writer error")
+	}
+}
