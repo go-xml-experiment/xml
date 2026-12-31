@@ -47,7 +47,7 @@ func legacyUnmarshal(src xmllegacy.TokenSource, v reflect.Value, started bool) e
 
 func (us *unmarshalState) legacyRead(v reflect.Value, started bool) error {
 	if !started {
-		if us.src.Depth() > maxLegacyDepth || runtime.GOARCH == "wasm" && us.src.Depth() > maxLegacyDepthWasm {
+		if us.src.Depth() > maxLegacyDepth || (runtime.GOARCH == "wasm" || runtime.GOARCH == "wasm32") && us.src.Depth() > maxLegacyDepthWasm {
 			return us.hooks.ErrUnmarshalDepth
 		}
 		for {
@@ -71,7 +71,7 @@ func (us *unmarshalState) legacyRead(v reflect.Value, started bool) error {
 // of val and of its slice items, or 0 if not known yet.
 func (us *unmarshalState) legacyValue(val reflect.Value, check bool, um, item unmarshalMethods) error {
 	src, h := us.src, us.hooks
-	if d := src.Depth(); check && (d > maxLegacyDepth || runtime.GOARCH == "wasm" && d > maxLegacyDepthWasm) {
+	if d := src.Depth(); check && (d > maxLegacyDepth || (runtime.GOARCH == "wasm" || runtime.GOARCH == "wasm32") && d > maxLegacyDepthWasm) {
 		return h.ErrUnmarshalDepth
 	}
 	if um == 0 {
@@ -317,9 +317,7 @@ func (us *unmarshalState) legacyValue(val reflect.Value, check bool, um, item un
 			continue
 		case xmltext.EndElement:
 			if saveXML.IsValid() {
-				if savedOffset > saveXMLIndex {
-					saveXMLData = src.Captured(saveXMLIndex, savedOffset)
-				}
+				saveXMLData = src.Captured(saveXMLIndex, savedOffset)
 				if saveXMLIndex == 0 {
 					src.StopCapture()
 				}

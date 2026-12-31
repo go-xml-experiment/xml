@@ -948,3 +948,29 @@ func TestSkipAfterElementText(t *testing.T) {
 		t.Errorf("attribute: %v", err)
 	}
 }
+
+func TestInvalidAnyAttr(t *testing.T) {
+	type invalid struct {
+		Extra []string `xml:",any,attr"`
+	}
+	var v invalid
+	_, err := Marshal(v)
+	for _, err := range []error{err, Unmarshal([]byte(`<invalid x="1"/>`), &v)} {
+		if err == nil || !strings.Contains(err.Error(), "invalid.Extra") {
+			t.Errorf("got %v, want invalid.Extra error", err)
+		}
+	}
+}
+
+func TestGenericElementName(t *testing.T) {
+	type Box[T any] struct{}
+	if b, err := Marshal(Box[int]{}); err != nil || string(b) != "<Box/>" {
+		t.Fatalf("got %q, %v", b, err)
+	}
+}
+
+func TestMarshalWriteNil(t *testing.T) {
+	if err := MarshalWrite(nil, 1); err == nil {
+		t.Fatal("expected nil writer error")
+	}
+}

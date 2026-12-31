@@ -78,6 +78,7 @@
 // Byte slices and byte arrays hold text. Other slices and arrays marshal
 // as one element per item, all with the same name. Unmarshal appends one
 // item per element to a slice and rejects non-byte arrays.
+// An ",any,attr" field must hold an attribute or a slice of attributes.
 // An innerxml field must hold a string or byte slice, optionally through pointers.
 // A nil pointer or interface is omitted.
 //

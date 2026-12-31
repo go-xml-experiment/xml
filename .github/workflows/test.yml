@@ -1,0 +1,25 @@
+name: Test
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        go: ['1.25.x', '1.28.0-rc.1']
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ matrix.go }}
+          cache: false
+      - name: Check SIMD kernel selection
+        if: matrix.go == '1.28.0-rc.1'
+        run: go list -f '{{range .GoFiles}}{{println .}}{{end}}' ./xmltext | grep -Fx kernel_simd.go
+      - run: go vet ./...
+      - run: go test ./...

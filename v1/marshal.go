@@ -387,28 +387,6 @@ func (p *printer) writeEnd(name Name) error {
 
 var ddBytes = []byte("--")
 
-// Write implements io.Writer: b is written as is.
-func (p *printer) Write(b []byte) (n int, err error) {
-	if p.closed {
-		return 0, p.enc.Err()
-	}
-	if err := p.enc.WriteRaw(b); err != nil {
-		return 0, err
-	}
-	return len(b), nil
-}
-
-// WriteString implements io.StringWriter
-func (p *printer) WriteString(s string) (n int, err error) {
-	return p.Write(unsafeBytes(s))
-}
-
-// WriteByte implements io.ByteWriter
-func (p *printer) WriteByte(c byte) error {
-	_, err := p.Write([]byte{c})
-	return err
-}
-
 // Close the Encoder, indicating that no more data will be written. It flushes
 // any buffered XML to the underlying writer and returns an error if the
 // written XML is invalid (e.g. by containing unclosed elements).

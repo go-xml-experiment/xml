@@ -203,3 +203,33 @@ func TestReadElementInsideCaptureError(t *testing.T) {
 		t.Fatal("want mismatched tag error")
 	}
 }
+
+func TestCapturedAfterError(t *testing.T) {
+	d := NewDecoderBytes([]byte("<r><a/></bad>"))
+	d.StartCapture()
+	if _, err := d.ReadToken(); err != nil {
+		t.Fatal(err)
+	}
+	got := d.Captured(0, d.CaptureLen())
+	raw, err := d.ReadElement()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw[0] = '!'
+	if string(d.Captured(0, d.CaptureLen())) != "<r><a/>" {
+		t.Fatal("ReadElement changed capture")
+	}
+	if _, err := d.ReadToken(); err == nil {
+		t.Fatal("want mismatched tag error")
+	}
+	d.Release()
+	d.ResetBytes([]byte("<x/>"))
+	d.StartCapture()
+	if _, err := d.ReadToken(); err != nil {
+		t.Fatal(err)
+	}
+	d.Captured(0, d.CaptureLen())
+	if string(got) != "<r>" {
+		t.Fatalf("capture changed to %q", got)
+	}
+}

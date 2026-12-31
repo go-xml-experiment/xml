@@ -172,6 +172,9 @@ func Marshal(in any, opts ...Options) (out []byte, err error) {
 
 // MarshalWrite writes the XML encoding of in to out.
 func MarshalWrite(out io.Writer, in any, opts ...Options) (err error) {
+	if out == nil {
+		return errors.New("xml: nil writer")
+	}
 	st := getEncoderState(out, opts)
 	defer putEncoderState(st)
 	if err := marshalEncode(&st.ms, in); err != nil {
